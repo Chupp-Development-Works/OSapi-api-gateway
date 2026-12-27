@@ -12,21 +12,63 @@ Access login, creates and revokes service keys and allowed IPs.
 
 Status: early. Cached reads, queued writes and rate limits are planned.
 
-## Try it locally
+## Install
 
-Needs Node 22.19 or newer, and PHP 8.1 or newer with SQLite for the demo API.
+OSapi has two sides. The gateway runs on Cloudflare, and you deploy it from your computer.
+Your API runs at home. Pick one option for each.
 
-    git clone https://github.com/Chupp-Development-Works/api-gateway.git
-    cd api-gateway
-    npm install
+### The gateway, on your computer
+
+Needs [Node.js](https://nodejs.org) 22.19 or newer. Every option creates an `OSapi` folder
+and changes nothing outside it.
+
+**Linux and macOS**
+
+    curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/install.sh | sh
+
+**Windows**, in PowerShell
+
+    irm https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/install.ps1 | iex
+
+**Git**, on any system
+
+    git clone https://github.com/Chupp-Development-Works/OSapi-api-gateway.git OSapi
+    cd OSapi
+    npm ci
     cp .dev.vars.example .dev.vars
     npm run db:local
-    php -S 127.0.0.1:8080 demo/home-api/index.php   # terminal 1
-    npm run dev                                      # terminal 2
-    npm run dev:manage                               # terminal 3, optional
 
-Open http://localhost:8787 for the page and http://localhost:8788 for the manager.
-Post a message, then stop PHP and reload.
+**Download**: get the ZIP from the [latest release](https://github.com/Chupp-Development-Works/OSapi-api-gateway/releases/latest), unpack it, and
+run the last three commands above inside the folder.
+
+Then start it. In PowerShell, use `npm.cmd` instead of `npm` if Windows blocks scripts.
+
+    npm run dev          # the gateway, at http://localhost:8787
+    npm run dev:manage   # the manager, at http://localhost:8788
+
+The API shows as offline until something answers on port 8080. With PHP 8.1 or newer and
+its SQLite extension, start the demo API:
+
+    php -S 127.0.0.1:8080 demo/home-api/index.php
+
+### The home side, on your server
+
+Use one of these to try the demo API, or connect an API you already have.
+
+**Debian 12 or 13**, in its own container or VM. Run it as root with the IP address of the
+machine that runs cloudflared, which is then the only other machine that can reach the API:
+
+    curl -fsSLO https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh
+    bash home-debian.sh 192.168.1.20
+
+**Docker**, which runs the demo API and the tunnel together. First do steps 1 and 2 under
+[Deploy](#deploy), so the tunnel is locked before it starts. From the OSapi folder:
+
+    cd demo/docker
+    cp .env.example .env    # then paste your tunnel token into .env
+    docker compose up -d --build
+
+Point the tunnel's route at `http://api:80` and turn on Protect with Access.
 
 ## Configure routes
 
@@ -82,7 +124,7 @@ Do the steps in this order, so nothing is public before its lock is in place.
    token authentication if it is offered.
 3. Make your API listen on `127.0.0.1` only. If the API and cloudflared are in separate
    containers, let it listen on its LAN address instead, and use a firewall so that only
-   the cloudflared container can reach its port. See the Debian example below.
+   the cloudflared container can reach its port. The Debian installer does this for you.
 4. Point the tunnel at it with `demo/cloudflared/config.example.yml`. Keep the `access`
    block: it makes cloudflared reject requests that did not pass Access. For a tunnel
    managed in the dashboard, the same setting is called Protect with Access.
@@ -117,24 +159,6 @@ locked until `MANAGE_TEAM` and `MANAGE_AUD` are correct, and checks the login it
 removing the Access application locks it instead of opening it.
 
 The demo guestbook has no spam protection or moderation. Do not leave it public.
-
-### Example: the demo API on Debian
-
-OSapi itself runs on Cloudflare, so nothing from it is installed at home. This puts the
-demo API in its own Debian 12 or 13 container, using nginx and PHP-FPM. Run it as root
-from a copy of this repository:
-
-    apt update && apt install -y nginx php-fpm php-sqlite3
-    install -d /opt/osapi-home
-    install -d -o www-data -g www-data -m 750 /var/lib/osapi-home
-    install -m 644 demo/home-api/index.php /opt/osapi-home/index.php
-    install -m 644 demo/nginx/osapi-home.conf /etc/nginx/sites-available/osapi-home
-    ln -s ../sites-available/osapi-home /etc/nginx/sites-enabled/osapi-home
-    nginx -t && systemctl reload nginx
-    curl -i http://127.0.0.1:8080/api/posts
-
-Then allow port 8080 only from the cloudflared container, and point the tunnel at
-`http://API_CONTAINER_IP:8080`.
 
 ## Gateway errors
 
