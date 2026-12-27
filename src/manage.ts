@@ -1,11 +1,13 @@
 import { createKey, hashKey, now } from "./access.ts";
-import { LATEST_ADDRESS } from "./address.ts";
+import { parseAddress, PUBLIC_ADDRESS } from "./address.ts";
 import type { GatewayConfig } from "./config.ts";
 import { rangeProblem } from "./ip.ts";
 import { verifyAccessJwt } from "./jwt.ts";
 import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
+import { matchRoute } from "./router.ts";
 import { withTables } from "./schema.ts";
 import { isNewer, latestVersion, version } from "./update.ts";
+import { createViewToken, VIEW_MINUTES, VIEW_PARAM } from "./view.ts";
 
 const MAX_DAYS = 3650;
 const ACTIVITY_KEPT = 200;
@@ -59,6 +61,8 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
     if (!input || typeof input !== "object") return invalid("Send a JSON object.");
     if (collection === "keys") return addKey(input as Record<string, unknown>, env, cfg, log);
     if (collection === "ips") return addIp(input as Record<string, unknown>, env, log);
+    if (collection === "address") return saveAddress(input as Record<string, unknown>, env, log);
+    if (collection === "view") return viewLink(input as Record<string, unknown>, env, cfg, log);
   }
   if (request.method === "DELETE" && id) {
     if (collection === "keys") {
@@ -96,7 +100,7 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
     env.DB.prepare("SELECT id, range, label, created_at, expires_at FROM allowed_ips ORDER BY created_at DESC"),
     env.DB.prepare("SELECT at, kind, method, path, ip FROM events ORDER BY id DESC LIMIT 200"),
     env.DB.prepare("SELECT at, who, what FROM activity ORDER BY id DESC LIMIT 50"),
-    env.DB.prepare(LATEST_ADDRESS),
+    env.DB.prepare(PUBLIC_ADDRESS),
   ]);
   return json({
     account,
@@ -161,6 +165,42 @@ async function addIp(input: Record<string, unknown>, env: Env, log: Log): Promis
   ).bind(crypto.randomUUID(), range, label, now(), expires).run();
   await log(`Allowed the IP ${range} (${label})`);
   return json({ ok: true }, 201);
+}
+
+async function saveAddress(input: Record<string, unknown>, env: Env, log: Log): Promise<Response> {
+  const address = parseAddress(text(input.address, 300) ?? "");
+  if (!address) return invalid("Enter an address such as api.example.com.");
+  if (isManageHost(new URL(address).hostname, env) && !address.startsWith("http://")) {
+    return invalid("That is the manager's address. Enter the one for your API.");
+  }
+  await env.DB.prepare("INSERT INTO settings (name, value) VALUES ('address', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value")
+    .bind(address)
+    .run();
+  await log(`Set the API's address to ${address}`);
+  return json({ address });
+}
+
+/** A link that opens a route in the browser. Only routes that need a key get a token. */
+async function viewLink(input: Record<string, unknown>, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
+  const row = await env.DB.prepare(PUBLIC_ADDRESS).first<{ origin: string }>();
+  if (!row) return invalid("Set your API's address first.");
+  const path = text(input.path, 2000);
+  if (!path?.startsWith("/")) return invalid("Enter a path that starts with /.");
+
+  // Parts are assigned, not resolved, so a path such as "//evil.example" stays on this host.
+  const url = new URL(row.origin);
+  const [pathname = "", ...query] = path.split("#")[0]!.split("?");
+  url.pathname = pathname;
+  url.search = query.join("?");
+  url.searchParams.delete(VIEW_PARAM);
+
+  const match = matchRoute(cfg.routes, "GET", url.pathname);
+  if (match.kind !== "ok") return invalid("No route that can be viewed covers that path.");
+  if (match.route.access !== "public") {
+    url.searchParams.set(VIEW_PARAM, await createViewToken(env.DB, url.pathname));
+    await log(`Opened ${url.pathname} with a ${VIEW_MINUTES}-minute link`);
+  }
+  return json({ url: url.href });
 }
 
 async function logActivity(db: D1Database, who: string, what: string): Promise<void> {

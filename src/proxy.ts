@@ -1,3 +1,5 @@
+import { withoutToken } from "./view.ts";
+
 export interface Env {
   DB: D1Database;
   ASSETS?: { fetch(request: Request): Promise<Response> };
@@ -38,7 +40,7 @@ export async function proxyToHome(
   // "//evil.example" would otherwise replace the host.
   const target = new URL(origin);
   target.pathname = incoming.pathname;
-  target.search = incoming.search;
+  target.search = withoutToken(incoming.search);
 
   // Cleared once headers arrive, so long downloads are not cut off.
   const abort = new AbortController();

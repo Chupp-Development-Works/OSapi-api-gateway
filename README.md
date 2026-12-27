@@ -15,7 +15,7 @@ It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run
 - [What it does](#what-it-does)
 - [Install](#install): [your server](#1-set-up-your-server), [the tunnel](#2-add-a-tunnel), [OSapi](#3-deploy-osapi), [first steps](#4-first-steps)
 - [Start and stop your server's API](#start-and-stop-your-servers-api)
-- [Manage who gets in](#manage-who-gets-in): [services](#services), [IPs](#ips)
+- [Manage who gets in](#manage-who-gets-in): [services](#services), [look at a route](#look-at-a-route), [IPs](#ips)
 - [Routes](#routes)
 - [Use your own API](#use-your-own-api)
 - [Update OSapi](#update-osapi)
@@ -182,7 +182,7 @@ Changes work right away. You don't need to deploy again.
 
 At the bottom of the sidebar:
 
-- **Open your page** opens your public address. It appears once that address has been opened for the first time.
+- **Open your page** opens your public address. It appears once OSapi knows that address: when someone first opens it, or when you enter it on the **Routes** tab.
 - **Version** checks for updates. When there's a newer one, a yellow button appears above it.
 - The bell shows the last 50 changes made in the manager, and who made them.
 - The circle shows how you signed in. Select it to sign out.
@@ -200,6 +200,14 @@ curl -H "X-OSapi-Key: osapi_..." https://api.example.com/api/stats
 ```
 
 Never put a key in a web page or an app you give to people, because anyone can read it there. Make those routes public, and use your own login in your API.
+
+### Look at a route
+
+On the **Routes** tab, select a path to open it in a new tab. The first time, OSapi may ask for your API's address, such as `api.example.com`. If a route covers many paths, you choose which one.
+
+A browser can't send a key, so for private and key-only routes the link carries a token instead. It only works for that one path, can only read, and stops after 10 minutes. Anyone you send the link to can open it until then. Your server never sees the token.
+
+Routes that don't answer `GET` can't be opened this way.
 
 ### IPs
 
@@ -222,7 +230,7 @@ routes: [
 | `access` | Who gets in |
 | --- | --- |
 | `private` | An allowed IP or a service key. This is the default. |
-| `key` | Always a service key. |
+| `key` | Always a service key. You can also [look at it](#look-at-a-route) from the manager. |
 | `public` | Anyone. |
 
 **Which addresses it covers**
@@ -330,7 +338,7 @@ After the first time, `npm run deploy` is enough.
 
 ## What your API receives
 
-- **Who called:** `X-OSapi-Client` is `public`, `ip`, or `key:` and the key's ID. The key itself is removed. The manager's own check calls `/` as `manager`.
+- **Who called:** `X-OSapi-Client` is `public`, `ip`, `view` for a link from the manager, or `key:` and the key's ID. The key itself is removed. The manager's own check calls `/` as `manager`.
 - **Where from:** `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto`. OSapi sets these, and removes any that a visitor sends.
 - **Cookies:** passed both ways, except ones that start with `cf_` or `__cf`. Those belong to Cloudflare, and could let a visitor past the lock on your tunnel.
 

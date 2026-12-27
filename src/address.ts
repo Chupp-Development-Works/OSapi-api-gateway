@@ -27,5 +27,15 @@ export async function rememberAddress(db: D1Database, url: URL): Promise<void> {
   }
 }
 
-/** Your own domain if there is one, then the workers.dev address, newest first. */
-export const LATEST_ADDRESS = "SELECT origin FROM addresses ORDER BY origin LIKE '%.workers.dev', at DESC LIMIT 1";
+/** The one you typed in the manager, else your own domain, else workers.dev, newest first. */
+export const PUBLIC_ADDRESS = `SELECT value AS origin FROM (
+  SELECT value, 0 AS rank, 0 AS at FROM settings WHERE name = 'address'
+  UNION ALL SELECT origin, 1 + (origin LIKE '%.workers.dev'), at FROM addresses)
+  ORDER BY rank, at DESC LIMIT 1`;
+
+/** Turns what someone typed into an address, or null when it isn't one. */
+export function parseAddress(text: string): string | null {
+  const host = text.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return `http://${host}`;
+  return /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(host) ? `https://${host}` : null;
+}

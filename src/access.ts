@@ -6,9 +6,11 @@ const LAST_USED_RESOLUTION = 3600;
 
 export const now = () => Math.floor(Date.now() / 1000);
 
-export function createKey(): string {
+export const createKey = () => randomToken(KEY_PREFIX);
+
+export function randomToken(prefix: string): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return KEY_PREFIX + btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  return prefix + btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
 /** A fast hash is enough here: keys are 256 random bits, not guessable passwords. */

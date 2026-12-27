@@ -4,6 +4,7 @@ import { logEvent, type EventKind } from "./events.ts";
 import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
 import { matchRoute } from "./router.ts";
 import { withTables } from "./schema.ts";
+import { hasViewToken } from "./view.ts";
 
 export type Background = (work: Promise<unknown>) => void;
 
@@ -22,9 +23,12 @@ export async function handleGateway(
   let caller: string | null;
   try {
     // Public routes skip the database, so they keep working without it.
-    caller = match.route.access === "public"
-      ? "public"
-      : await authorize(request, match.route, await withTables(env.DB), background);
+    if (match.route.access === "public") {
+      caller = "public";
+    } else {
+      const db = await withTables(env.DB);
+      caller = (await hasViewToken(request, db)) ? "view" : await authorize(request, match.route, db, background);
+    }
   } catch (error) {
     // Fail closed: without the database nobody can be checked.
     console.error("access check failed", String(error));
@@ -37,6 +41,11 @@ export async function handleGateway(
 
   const result = await proxyToHome(request, env, cfg.timeoutMs, caller);
   if (result.problem) background(logEvent(env.DB, result.problem satisfies EventKind, request));
+  if (caller === "view") {
+    // Keeps the link out of caches, and out of what other sites are told.
+    result.response.headers.set("cache-control", "private, no-store");
+    result.response.headers.set("referrer-policy", "no-referrer");
+  }
   return result.response;
 }
 

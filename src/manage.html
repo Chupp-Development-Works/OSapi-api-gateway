@@ -82,7 +82,7 @@
   td { border-top: 1px solid var(--line); }
   tbody tr:first-child td { border-top: 0; }
   thead td { position: sticky; top: 0; background: var(--card); border: 0; box-shadow: inset 0 -1px var(--line); }
-  td:has(button) { text-align: right; padding-block: .45rem; position: sticky; right: 0; background: var(--card); }
+  td:last-child:has(button) { text-align: right; padding-block: .45rem; position: sticky; right: 0; background: var(--card); }
 
   .state { display: inline-flex; align-items: center; gap: .5em; font-weight: 600; }
   .state::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: currentColor; flex: none; }
@@ -101,6 +101,9 @@
 
   .home { padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
   .home .state { font-size: 1.25rem; }
+  .address { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .6rem; }
+  .address strong { font-weight: 600; overflow-wrap: anywhere; }
+  .link, .link:hover { border: 0; background: none; padding: 0; min-height: 0; border-radius: 4px; color: var(--pick); font-weight: 400; text-decoration: underline; text-underline-offset: .22em; }
   .facts { display: grid; grid-template-columns: repeat(3, 1fr); }
   .facts a { padding: 1rem 1.5rem; color: inherit; text-decoration: none; border-left: 1px solid var(--line); }
   .facts a:first-child { border: 0; }
@@ -220,7 +223,8 @@
   </section>
 
   <section class="view" id="routes" hidden>
-    <div class="top"><div><h1 tabindex="-1">Routes</h1><p class="soft">What can reach your home server. Change these in <code>gateway.config.ts</code>, then deploy.</p><p class="soft" id="no-address" hidden>Open your API's address once, and the paths below turn into links.</p></div></div>
+    <div class="top"><div><h1 tabindex="-1">Routes</h1><p class="soft">What can reach your home server. Change these in <code>gateway.config.ts</code>, then deploy. Select a path to open it.</p></div></div>
+    <div class="address"><span class="soft">Your API's address</span> <strong id="address">Not set</strong> <button type="button" class="link" data-open="address-dialog" id="change-address">Set it</button></div>
     <div class="card panel" id="routes-table"></div>
   </section>
 
@@ -269,6 +273,26 @@
     </select></label>
     <p class="error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Allow</button></div>
+  </form>
+</dialog>
+
+<dialog id="address-dialog" aria-labelledby="address-title">
+  <form>
+    <h2 id="address-title">Your API's address</h2>
+    <label>Address <input name="address" maxlength="300" required placeholder="api.example.com" autocomplete="off" inputmode="url"></label>
+    <p class="soft">Use the one you added to your Worker for your API, not the manager's.</p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="path-dialog" aria-labelledby="path-title">
+  <form>
+    <h2 id="path-title">Which path?</h2>
+    <p class="soft">This route covers many: <code id="path-hint"></code></p>
+    <label>Path <input name="path" maxlength="2000" required autocomplete="off"></label>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Open</button></div>
   </form>
 </dialog>
 
@@ -376,10 +400,40 @@
     return button;
   }
 
-  // Only a fixed path that answers GET can be opened in a browser.
-  function routeLink({ path, methods }) {
-    if (!state.address || !methods.includes("GET") || /[*:]/.test(path)) return code(path);
-    return el("a", code(path), { href: state.address + path, target: "_blank", rel: "noopener", title: "Open in a new tab" });
+  // A browser can only open routes that answer GET.
+  function routeLink(route) {
+    if (!route.methods.includes("GET")) return code(route.path);
+    const link = el("button", code(route.path), { type: "button", className: "link", title: "Open in a new tab" });
+    link.addEventListener("click", () => Promise.resolve().then(() => openRoute(route)).catch((error) => toast(error.message)));
+    return link;
+  }
+
+  let waitingFor = null;
+  function openRoute(route) {
+    if (!state.address) {
+      waitingFor = route;
+      return $("change-address").click();
+    }
+    if (!/[*:]/.test(route.path)) return openPath(route.path);
+    $("path-hint").textContent = route.path;
+    showDialog("path-dialog");
+    const input = $("path-dialog").querySelector("input");
+    input.value = route.path.slice(0, route.path.search(/[*:]/));
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  // The tab opens first and gets its address after, or the browser would block it.
+  async function openPath(path) {
+    const tab = window.open("", "_blank");
+    if (!tab) throw new Error("Your browser blocked the new tab. Allow pop-ups for this page and try again.");
+    tab.opener = null;
+    try {
+      tab.location.replace((await api("view", "POST", { path })).url);
+    } catch (error) {
+      tab.close();
+      throw error;
+    }
   }
 
   const eventRow = (e) => [
@@ -400,7 +454,8 @@
       $("open").href = address + "/";
       $("open").textContent = "Open your page";
     }
-    $("no-address").hidden = address !== null;
+    $("address").textContent = address ? address.replace("https://", "") : "Not set";
+    $("change-address").textContent = address ? "Change" : "Set it";
     const cloudflare = account.provider === "cloudflare";
     $("face").querySelector("img").hidden = !cloudflare;
     $("face").querySelector("svg").toggleAttribute("hidden", cloudflare);
@@ -539,6 +594,13 @@
     $("copy-key").textContent = "Copy key";
     $("secret-dialog").showModal();
   });
+  onSubmit($("address-dialog"), async (data) => {
+    const route = waitingFor;
+    state.address = (await api("address", "POST", { address: data.get("address") })).address;
+    toast("Address saved");
+    if (route) setTimeout(() => openRoute(route)?.catch(() => toast("Address saved. Select the path again to open it.")));
+  });
+  onSubmit($("path-dialog"), (data) => openPath(data.get("path")));
   onSubmit($("ip-dialog"), async (data) => {
     await api("ips", "POST", {
       range: data.get("range"), label: data.get("label"), days: data.get("days") ? Number(data.get("days")) : null,
@@ -556,16 +618,23 @@
     open.querySelector("summary").focus();
   });
 
-  for (const button of document.querySelectorAll("[data-open]")) {
-    button.addEventListener("click", () => {
-      const dialog = $(button.dataset.open);
-      dialog.querySelector("form")?.reset();
-      for (const error of dialog.querySelectorAll(".error")) error.hidden = true;
-      $("key-paths").hidden = true;
-      closeMenus();
-      dialog.showModal();
-    });
+  function showDialog(id) {
+    const dialog = $(id);
+    dialog.querySelector("form")?.reset();
+    for (const error of dialog.querySelectorAll(".error")) error.hidden = true;
+    $("key-paths").hidden = true;
+    closeMenus();
+    dialog.showModal();
   }
+  for (const button of document.querySelectorAll("[data-open]")) {
+    button.addEventListener("click", () => showDialog(button.dataset.open));
+  }
+  $("change-address").addEventListener("click", () => {
+    const input = $("address-dialog").querySelector("input");
+    input.value = (state.address ?? "").replace("https://", "");
+    input.select();
+  });
+  $("address-dialog").addEventListener("close", () => { waitingFor = null; });
   for (const button of document.querySelectorAll("[data-close]")) {
     button.addEventListener("click", () => button.closest("dialog").close());
   }

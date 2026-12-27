@@ -4,7 +4,7 @@ import { defineConfig, type Route } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
 import { ipInRange, rangeProblem } from "../src/ip.ts";
 import { handleManage, isManageHost } from "../src/manage.ts";
-import { LATEST_ADDRESS, rememberAddress } from "../src/address.ts";
+import { parseAddress, PUBLIC_ADDRESS, rememberAddress } from "../src/address.ts";
 import { isNewer } from "../src/update.ts";
 import { testDb } from "./d1.ts";
 
@@ -216,7 +216,7 @@ test("the font and icon need a login too", async () => {
 });
 
 test("remembers its own address, and prefers your domain", async () => {
-  const latest = () => (db.sqlite.prepare(LATEST_ADDRESS).get() as { origin: string } | undefined)?.origin;
+  const latest = () => (db.sqlite.prepare(PUBLIC_ADDRESS).get() as { origin: string } | undefined)?.origin;
   const visit = (url: string) => rememberAddress(db as never, new URL(url));
   await visit("https://osapi.me.workers.dev/x?token=1");
   assert.equal(latest(), "https://osapi.me.workers.dev");
@@ -224,6 +224,57 @@ test("remembers its own address, and prefers your domain", async () => {
   assert.equal(latest(), "https://api.test");
   const state = (await (await manage("GET", "/api/state")).json()) as { address: string };
   assert.equal(state.address, "https://api.test");
+});
+
+test("a view link opens one private route, for reading, for 10 minutes", async () => {
+  const link = async (path: string) => (await manage("POST", "/api/view", { path })).json() as Promise<{ url?: string; message?: string }>;
+  assert.match((await link("/api/secret")).message!, /address first/);
+  await manage("POST", "/api/address", { address: "API.test/" });
+
+  const { url } = await link("/api/secret?day=a%20b&x=1");
+  const view = new URL(url!);
+  assert.equal(view.origin + view.pathname, "https://api.test/api/secret");
+  const token = view.searchParams.get("osapi_token")!;
+  assert.match(token, /^osv_.{43}$/);
+
+  let home = "";
+  const real = globalThis.fetch;
+  mock.method(globalThis, "fetch", async (u: URL, init: RequestInit) => { home = String(u); return real(u, init); });
+  const res = await call(view.pathname + view.search);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "private, no-store");
+  assert.equal(forwarded!.get("x-osapi-client"), "view");
+  assert.ok(!home.includes("osapi_token") && home.includes("x=1"), "home never sees the token");
+
+  assert.equal((await call(`/api/other?osapi_token=${token}`)).status, 403, "another path");
+  assert.equal((await call("/api/secret?osapi_token=osv_wrong")).status, 403);
+  assert.ok(!JSON.stringify(db.sqlite.prepare("SELECT * FROM view_tokens").all()).includes(token), "only a hash is stored");
+  db.sqlite.exec("UPDATE view_tokens SET expires_at = 1");
+  assert.equal((await call(view.pathname + view.search)).status, 403, "expired");
+
+  assert.equal((await link("/api/open")).url, "https://api.test/api/open", "public routes need no token");
+  for (const path of ["//evil.test/x", "/nope", "https://evil.test/", "/api/a%2fb"]) assert.ok((await link(path)).message, path);
+});
+
+test("a view link cannot change anything", async () => {
+  const cfgPost = defineConfig({ timeoutMs: 1000, routes: [{ path: "/api/secret", methods: ["GET", "POST"], access: "key" }] });
+  await manage("POST", "/api/address", { address: "api.test" });
+  const { url } = (await (await manage("POST", "/api/view", { path: "/api/secret" })).json()) as { url: string };
+  const send = (method: string) => handleGateway(new Request(url, { method }), env, cfgPost, () => {});
+  assert.equal((await send("GET")).status, 200);
+  assert.equal((await send("POST")).status, 403);
+});
+
+test("addresses", async () => {
+  assert.equal(parseAddress(" https://API.example.com/x?y "), "https://api.example.com");
+  assert.equal(parseAddress("localhost:8787"), "http://localhost:8787");
+  for (const bad of ["", "api", "a b.com", "javascript:alert(1)", "x@evil.com", "api.example.com:99", "-a.com", "1.2.3.4"]) assert.equal(parseAddress(bad), null, bad);
+  await rememberAddress(db as never, new URL("https://seen.test/"));
+  await manage("POST", "/api/address", { address: "typed.test" });
+  const state = (await (await manage("GET", "/api/state")).json()) as { address: string };
+  assert.equal(state.address, "https://typed.test", "what you typed wins");
+  env = { ...(env as object), MANAGE_HOST: "manage.test" } as never;
+  assert.equal((await manage("POST", "/api/address", { address: "manage.test" })).status, 422);
 });
 
 test("versions compare by number", () => {

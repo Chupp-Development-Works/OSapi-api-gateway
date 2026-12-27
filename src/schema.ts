@@ -13,6 +13,8 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS activity (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL)`,
   "CREATE TABLE IF NOT EXISTS addresses (origin TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS view_tokens (hash TEXT PRIMARY KEY, path TEXT NOT NULL, expires_at INTEGER NOT NULL)",
 ];
 
 const ready = new WeakMap<D1Database, Promise<unknown>>();
