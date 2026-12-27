@@ -37,8 +37,6 @@
   nav .alert { background: #ff8585; color: #22080a; border-radius: 99px; padding: 0 8px; font-size: .875rem; font-weight: 600; align-self: center; }
 
   .side-end { margin-top: auto; display: grid; gap: 4px; }
-  .side-end > a { color: #fff; padding: 0 12px 10px; text-underline-offset: .22em; text-decoration-color: #ffffff66; }
-  .side-end > a:hover { text-decoration-color: #fff; }
   .side-end .version { color: #c3cddd; font-weight: 400; font-size: .92rem; text-align: left; border: 0; background: none; min-height: 0; padding: 0 12px 10px; }
   .side-end .version:hover { color: #fff; text-decoration: underline; }
   .side-end .update { background: #ffd63d; border-color: #ffd63d; color: #1d1700; text-align: left; margin-bottom: 8px; }
@@ -140,7 +138,7 @@
     .brand, .side-end, nav { background: var(--side); color: #c3cddd; }
     .brand { grid-area: 1 / 1; padding: 10px 14px; }
     .side-end { grid-area: 1 / 2; margin: 0; padding: 6px 8px; display: flex; align-items: center; z-index: 5; }
-    .side-end > a, .side-end .version, .me summary > span:last-child { display: none; }
+    .side-end .version, .me summary > span:last-child { display: none; }
     .side-end .update { margin: 0; min-height: 2.25rem; padding: .2rem .7rem; }
     .me summary { padding: 5px; }
     .menu { bottom: auto; top: calc(100% + 8px); left: auto; right: 0; min-width: 220px; }
@@ -172,7 +170,6 @@
   </nav>
   <div class="side-end">
     <button type="button" class="update" id="update" data-open="update-dialog" hidden></button>
-    <a id="open" href="https://github.com/Chupp-Development-Works/OSapi-api-gateway#readme" target="_blank" rel="noopener">Open guide</a>
     <button type="button" class="version" data-open="update-dialog" title="Check for updates">Version <span data-version></span></button>
     <details class="me bell">
       <summary aria-label="Activity"><span class="face"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a4 4 0 0 0-4 4c0 3.500-1.500 5-1.500 5h11S12 9.500 12 6a4 4 0 0 0-4-4zM6.500 13.500a1.600 1.600 0 0 0 3 0"/></svg></span><span>Activity</span></summary>
@@ -527,10 +524,6 @@
   // The circle is Cloudflare's cloud, or the OSapi icon for any other way in.
   function renderAccount() {
     const { account, version, activity, address } = state;
-    if (address) {
-      $("open").href = address + "/";
-      $("open").textContent = "Open your page";
-    }
     $("address").textContent = address ? address.replace("https://", "") : "Not set";
     $("change-address").textContent = address ? "Change" : "Set it";
     const cloudflare = account.provider === "cloudflare";

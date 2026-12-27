@@ -184,7 +184,6 @@ Changes work within about 10 seconds. You don't need to deploy again.
 
 At the bottom of the sidebar:
 
-- **Open your page** opens your public address. It appears once OSapi knows that address: when someone first opens it, or when you enter it on the **Routes** tab.
 - **Version** checks for updates. When there's a newer one, a yellow button appears above it.
 - The bell shows the last 50 changes made in the manager, and who made them.
 - The circle shows how you signed in. Select it to sign out.
