@@ -1,4 +1,5 @@
 import { now } from "./access.ts";
+import { withTables } from "./schema.ts";
 
 export type EventKind = "access_denied" | "home_offline" | "home_auth_failed";
 
@@ -20,6 +21,7 @@ export async function logEvent(db: D1Database, kind: EventKind, request: Request
   if (++written > PER_MINUTE) return;
 
   try {
+    await withTables(db);
     await db.batch([
       db.prepare("INSERT INTO events (at, kind, method, path, ip) VALUES (?, ?, ?, ?, ?)").bind(
         at,

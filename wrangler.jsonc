@@ -3,7 +3,7 @@
   "name": "osapi",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  // Your own settings and domains are not in this file. See "Deploy" in README.md.
+  // Your own settings and domains are not in this file. See "Install" in README.md.
   // Domains added in the Cloudflare dashboard stay when you deploy again.
   //
   // This gives the gateway a workers.dev address, so it can be tried before a domain is
@@ -18,7 +18,7 @@
     "run_worker_first": true
   },
   "d1_databases": [
-    // The Deploy to Cloudflare button fills in the ID. On the command line, paste yours here.
-    { "binding": "DB", "database_name": "osapi", "database_id": "00000000-0000-0000-0000-000000000000" }
+    // No database_id on purpose: Cloudflare creates the database on the first deploy.
+    { "binding": "DB", "database_name": "osapi" }
   ]
 }

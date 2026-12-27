@@ -1,10 +1,8 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-/** The part of D1 the gateway uses, on real SQLite with the real migration. */
+/** The part of D1 the gateway uses, on real SQLite. */
 export function testDb() {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../migrations/0001_access.sql", import.meta.url), "utf8"));
   const prepare = (sql: string) => {
     let args: never[] = [];
     const statement = {

@@ -3,6 +3,7 @@ import type { GatewayConfig } from "./config.ts";
 import { logEvent, type EventKind } from "./events.ts";
 import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
 import { matchRoute } from "./router.ts";
+import { withTables } from "./schema.ts";
 
 export type Background = (work: Promise<unknown>) => void;
 
@@ -20,7 +21,10 @@ export async function handleGateway(
 
   let caller: string | null;
   try {
-    caller = await authorize(request, match.route, env.DB, background);
+    // Public routes skip the database, so they keep working without it.
+    caller = match.route.access === "public"
+      ? "public"
+      : await authorize(request, match.route, await withTables(env.DB), background);
   } catch (error) {
     // Fail closed: without the database nobody can be checked.
     console.error("access check failed", String(error));

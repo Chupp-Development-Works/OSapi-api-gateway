@@ -25,8 +25,6 @@ export async function authorize(
   background: (work: Promise<unknown>) => void,
 ): Promise<string | null> {
   const access = route.access ?? "private";
-  if (access === "public") return "public";
-
   const key = request.headers.get("x-osapi-key");
   if (key?.startsWith(KEY_PREFIX)) {
     const row = await db

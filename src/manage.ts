@@ -3,6 +3,7 @@ import type { GatewayConfig } from "./config.ts";
 import { rangeProblem } from "./ip.ts";
 import { verifyAccessJwt } from "./jwt.ts";
 import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
+import { withTables } from "./schema.ts";
 
 const MAX_DAYS = 3650;
 
@@ -21,6 +22,7 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
   const [, section, collection, id, extra] = url.pathname.split("/");
   if (request.method === "GET" && url.pathname === "/") return html(page);
   if (section !== "api" || extra !== undefined) return gatewayError(404, "not_found");
+  await withTables(env.DB);
 
   if (request.method === "GET" && id === undefined) {
     if (collection === "state") return state(request, env, cfg, user);
@@ -146,7 +148,7 @@ function html(page: string): Response {
       "x-content-type-options": "nosniff",
       "content-security-policy":
         `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; ` +
-        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     },
   });
 }

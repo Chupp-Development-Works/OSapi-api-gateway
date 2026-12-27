@@ -1,5 +1,5 @@
 # The settings a deployed OSapi needs. Cloudflare asks for these when you use the
-# Deploy to Cloudflare button. For the command line, see "Deploy" in README.md.
+# Deploy to Cloudflare button. For the command line, see "Work on it locally" in README.md.
 # Local development does not need them.
 
 # Address of your tunnel, such as https://home-api.example.com

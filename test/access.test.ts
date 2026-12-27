@@ -111,6 +111,18 @@ test("a database failure closes everything except public routes", async () => {
   assert.equal((await call("/api/open")).status, 200);
 });
 
+test("tables are created on first use, and a failed attempt is retried", async () => {
+  const flaky = testDb();
+  const batch = flaky.batch;
+  flaky.batch = () => Promise.reject(new Error("not yet"));
+  env = { HOME_ORIGIN: "http://127.0.0.1:1", DB: flaky } as never;
+  assert.equal((await call("/api/other")).status, 500);
+  flaky.batch = batch;
+  assert.equal((await call("/api/other")).status, 403);
+  env = { HOME_ORIGIN: "http://127.0.0.1:1" } as never;
+  assert.equal((await call("/api/other")).status, 500, "no database at all stays closed");
+});
+
 test("ip ranges", () => {
   assert.ok(ipInRange("10.1.2.3", "10.1.0.0/16"));
   assert.ok(!ipInRange("10.2.0.0", "10.1.0.0/16"));

@@ -31,28 +31,24 @@ function Install-OSapi {
 
     # npm.cmd, because Windows blocks npm.ps1 under its default script policy.
     $npm = if ($env:OS -eq 'Windows_NT') { 'npm.cmd' } else { 'npm' }
-    $oldCi = $env:CI
     Push-Location $dir
     try {
         & $npm ci --no-fund --no-audit
         if ($LASTEXITCODE) { throw 'npm ci failed.' }
-        $env:CI = '1'
-        & $npm run db:local
-        if ($LASTEXITCODE) { throw 'Creating the local database failed.' }
     } finally {
-        $env:CI = $oldCi
         Pop-Location
     }
 
     Write-Host @"
 
-OSapi is ready in $dir
+OSapi is ready in $dir. To try it on this machine, until you close it:
 
   cd OSapi
   npm.cmd run dev          the gateway, at http://localhost:8787
   npm.cmd run dev:manage   the manager, at http://localhost:8788
 
-To put it online, follow "Deploy" in README.md.
+Those two are for testing only. To keep it running for real, deploy it to Cloudflare:
+follow "Install" in README.md.
 "@
 }
 

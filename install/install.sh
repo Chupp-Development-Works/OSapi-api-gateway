@@ -72,17 +72,17 @@ main() {
 
   cd "$DIR"
   npm ci --no-fund --no-audit </dev/null
-  CI=1 npm run db:local </dev/null
 
   cat <<EOF
 
-OSapi is ready in $DIR
+OSapi is ready in $DIR. To try it on this machine, until you close it:
 
   cd $DIR
   npm run dev          the gateway, at http://localhost:8787
   npm run dev:manage   the manager, at http://localhost:8788
 
-To put it online, follow "Deploy" in README.md.
+Those two are for testing only. To keep it running for real, deploy it to Cloudflare:
+follow "Install" in README.md.
 EOF
 }
 

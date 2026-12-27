@@ -1,237 +1,346 @@
+<img src="docs/icon.svg" width="72" height="72" alt="OSapi icon">
+
 # OSapi
 
-Host your page on Cloudflare and keep your API and database on your own server.
+An open source gateway for your home API. Your page runs on Cloudflare, your API and database stay on your own server, and OSapi decides who gets through.
 
-    Browser -> Cloudflare (page and gateway) -> Cloudflare Tunnel -> your API -> your database
-
-The page stays up when your server goes down, and the API answers with a clear
-`home_offline` error instead of a Cloudflare error page. No ports are opened at home.
-
-Each route is private, key-only or public. A manager page, behind your own Cloudflare
-Access login, creates and revokes service keys and allowed IPs.
+It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run on your own server, your page stays up when your server goes down.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Chupp-Development-Works/OSapi-api-gateway)
 
-The button puts the gateway and manager on your own Cloudflare account. Do the two locks
-under [Deploy](#deploy) first: they give you the values it asks for.
+![The manager, with two services that have their own keys](docs/manage.png)
 
-Status: early. Cached reads, queued writes and rate limits are planned.
+## Contents
+
+- [What it does](#what-it-does)
+- [Install](#install): [your server](#1-set-up-your-server), [the tunnel](#2-add-a-tunnel), [OSapi](#3-deploy-osapi), [first steps](#4-first-steps)
+- [Start and stop your server's API](#start-and-stop-your-servers-api)
+- [Manage who gets in](#manage-who-gets-in): [services](#services), [IPs](#ips)
+- [Routes](#routes)
+- [Use your own API](#use-your-own-api)
+- [Update OSapi](#update-osapi)
+- [Troubleshooting](#troubleshooting)
+- [Work on it locally](#work-on-it-locally)
+- [What your API receives](#what-your-api-receives)
+- [Limits](#limits)
+- [License](#license)
+
+## What it does
+
+- Keeps your page online when your server is off, and tells it that the server is offline
+- Keeps your server private. You don't open any ports, and your home IP stays hidden.
+- Only lets through the routes you list. Everything else stops at Cloudflare.
+- Makes each route private, key-only or open to anyone
+- Gives every service its own key, which you can limit to certain routes and revoke
+- Lets you allow IP addresses, for a day or for good
+- Shows blocked calls, and whether your server is online
+- Has a private manager, behind your own Cloudflare login
 
 ## Install
 
-OSapi has two sides. The gateway runs on Cloudflare, and your API runs at home.
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) with a domain on it. These steps use `example.com`, so put your own domain in its place.
 
-You only need the gateway on your computer to try it locally, change it, or deploy it
-without the button.
+You'll set up three addresses:
 
-### The gateway, on your computer
+| Address | What it's for | Who gets in |
+| --- | --- | --- |
+| `api.example.com` | Your page and API | You decide, for each route |
+| `manage.example.com` | The manager | Only you |
+| `home-api.example.com` | The tunnel to your server | Only OSapi |
 
-Needs [Node.js](https://nodejs.org) 22.19 or newer. Debian and Ubuntu include an older one,
-so there the Linux installer offers to install Node.js 24 for you. Apart from that, every
-option only creates an `OSapi` folder.
+### 1. Set up your server
 
-**Linux and macOS**
+This installs a small guestbook API to try OSapi with. Already have an API? [Use your own](#use-your-own-api) and go to step 2.
 
-    curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/install.sh | sh
+**Debian 12 or 13.** Use a container or VM of its own, and run this as root:
 
-**Windows**, in PowerShell
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash
+```
 
-    irm https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/install.ps1 | iex
+**Docker.** In a copy of this repository:
 
-**Git**, on any system
+```sh
+cd demo/docker
+docker compose up -d --build
+```
 
-    git clone https://github.com/Chupp-Development-Works/OSapi-api-gateway.git OSapi
-    cd OSapi
-    npm ci
-    npm run db:local
+Either way, it keeps running until you stop it, also after a crash or a reboot. To check it:
 
-**Download**: get the [ZIP](https://github.com/Chupp-Development-Works/OSapi-api-gateway/archive/refs/heads/main.zip), unpack it, and run the
-last two commands above inside the folder.
+```sh
+curl http://127.0.0.1:8080/api/posts
+```
 
-Then start it. In PowerShell, use `npm.cmd` instead of `npm` if Windows blocks scripts.
+You should see `{"posts":[]}`.
 
-    npm run dev          # the gateway, at http://localhost:8787
-    npm run dev:manage   # the manager, at http://localhost:8788
+### 2. Add a tunnel
 
-The API shows as offline until something answers on port 8080. With PHP 8.1 or newer and
-its SQLite extension, start the demo API:
+A Cloudflare Tunnel connects your server to Cloudflare. OSapi doesn't include one, so use one you have or make one here.
 
-    php -S 127.0.0.1:8080 demo/home-api/index.php
+Make the lock first. Then your server is never open to anyone, not even for a minute.
 
-### The home side, on your server
+**Make the lock**
 
-Use one of these to try the demo API, or connect an API you already have.
+1. In the Cloudflare dashboard, open **Zero Trust**. Go to **Access controls**, **Service credentials**, then **Service Tokens**, and select **Create Service Token**. Name it "OSapi".
+2. Copy the **Client ID** and **Client Secret** somewhere safe. The secret is only shown once.
+3. Go to **Access controls**, then **Applications**. Select **Create new application**, then **Self-hosted and private**.
+4. Select **Add public hostname** and enter `home-api.example.com`.
+5. Add a policy. Set its action to **Service Auth**, and include the service token "OSapi". Save.
 
-**Debian 12 or 13**, in its own container or VM. Run it as root with the IP address of the
-machine that runs cloudflared, which is then the only other machine that can reach the API:
+**Connect the tunnel**
 
-    curl -fsSLO https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh
-    bash home-debian.sh 192.168.1.20
+6. In the Cloudflare dashboard, go to **Networking**, then **Tunnels**. Open your tunnel, or select **Create a tunnel** and run the command it gives you.
+7. On the **Routes** tab, select **Add route**, then **Published application**. Enter `home-api.example.com` and a service URL:
 
-**Docker**, which runs the demo API and the tunnel together. First do steps 1 and 2 under
-[Deploy](#deploy), so the tunnel is locked before it starts. From the OSapi folder:
+   | Where your tunnel runs | Service URL |
+   | --- | --- |
+   | On the same machine as your API | `http://127.0.0.1:8080` |
+   | On another machine | `http://YOUR-API-MACHINE-IP:8080` |
 
-    cd demo/docker
-    cp .env.example .env    # then paste your tunnel token into .env
-    docker compose up -d --build
+8. **Only if the tunnel is on another machine,** let that machine in. On your API's machine, run the installer again with the tunnel machine's IP at the end:
 
-Point the tunnel's route at `http://api:80` and turn on Protect with Access.
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash -s -- 192.168.1.20
+   ```
 
-## Configure routes
+**Check the lock**
 
-Edit `gateway.config.ts`. Paths that are not listed return 404 and never reach home.
+Open `https://home-api.example.com/api/posts` in your browser. You should be refused. If you see `{"posts":[]}`, the lock isn't working, so remove the route from step 7 and check steps 3 to 5.
 
-| Pattern | Matches |
-|---|---|
-| `/api/posts` | That exact path |
-| `/api/posts/:id` | One path segment |
-| `/api/files/*` | Everything below `/api/files/` |
-
-Paths containing an encoded slash, backslash, percent sign or null byte are always rejected.
-The first route that matches decides, so put specific routes above broad ones. The gateway
-refuses to start if a broad route hides one below it. Files in `public/` are served for
-paths that no route matches.
-
-## Who can call a route
-
-| `access` | Who gets in |
-|---|---|
-| `private` (default) | An allowed IP or a service key |
-| `key` | Always a service key |
-| `public` | Anyone on the internet |
-
-Services send their key in a header:
-
-    curl -H "X-OSapi-Key: osapi_..." https://api.example.com/api/stats
-
-Never put a key in a web page or an app you hand out, because anyone can read it there.
-Make those routes `public` and use your own login in the API.
-
-Prefer keys over IPs. IPs change, and everyone behind the same one gets in.
-
-## Deploy
-
-You need a domain on Cloudflare and a tunnel running on your server. The setup uses three
-hostnames:
-
-| Hostname | Purpose | Protected by |
-|---|---|---|
-| `api.example.com` | The gateway | The access setting of each route |
-| `manage.example.com` | The manager | Your Access login |
-| `home-api.example.com` | The tunnel | A service token only the gateway has |
-
-Do the steps in this order, so nothing is public before its lock is in place.
-
-**Lock the tunnel**
-
-1. In Zero Trust, create a service token under Access controls > Service credentials.
-   Copy the secret, because it is shown only once.
-2. Create a self-hosted Access application for `home-api.example.com`. Give it one policy
-   with the action **Service Auth** that includes only that token. Turn on strict service
-   token authentication if it is offered.
-3. Make your API listen on `127.0.0.1` only. If the API and cloudflared are in separate
-   containers, let it listen on its LAN address instead, and use a firewall so that only
-   the cloudflared container can reach its port. The Debian installer does this for you.
-4. Point the tunnel at it with `demo/cloudflared/config.example.yml`. Keep the `access`
-   block: it makes cloudflared reject requests that did not pass Access. For a tunnel
-   managed in the dashboard, the same setting is called Protect with Access.
-5. Check the lock. This must not return your data:
-
-       curl -i https://home-api.example.com/api/posts
+### 3. Deploy OSapi
 
 **Lock the manager**
 
-6. Create a second self-hosted Access application for `manage.example.com`, with an
-   **Allow** policy for your own email address only. Copy its AUD tag.
+1. In **Zero Trust**, go to **Access controls**, then **Applications**, and create another **Self-hosted and private** application.
+2. Add the public hostname `manage.example.com`.
+3. Add an **Allow** policy that includes only your own email address. Save.
+4. Open the application again and copy its **Application Audience (AUD) Tag**.
 
-Do not put an Access login on `api.example.com`, and do not turn on "Protect this Worker
-behind Access". Both put a login in front of your API that services cannot get past.
+**Deploy it**
 
-**Deploy the gateway**
+5. Select the **Deploy to Cloudflare** button at the top of this page and connect your GitHub or GitLab account. Cloudflare puts your own copy of OSapi there.
+6. Fill in these settings, then start the deploy:
 
-You now have everything it needs:
+   | Setting | What to enter |
+   | --- | --- |
+   | `HOME_ORIGIN` | `https://home-api.example.com` |
+   | `ACCESS_CLIENT_ID` | The Client ID from step 2 |
+   | `ACCESS_CLIENT_SECRET` | The Client Secret from step 2 |
+   | `MANAGE_HOST` | `manage.example.com` |
+   | `MANAGE_TEAM` | Your Zero Trust team name: the part before `.cloudflareaccess.com` |
+   | `MANAGE_AUD` | The AUD tag you just copied |
 
-| Setting | Value |
-|---|---|
-| `HOME_ORIGIN` | `https://home-api.example.com` |
-| `ACCESS_CLIENT_ID` | From the service token in step 1 |
-| `ACCESS_CLIENT_SECRET` | From the service token in step 1 |
-| `MANAGE_HOST` | `manage.example.com` |
-| `MANAGE_TEAM` | Your Zero Trust team name |
-| `MANAGE_AUD` | The AUD tag from step 6 |
+**Add your addresses**
 
-7. Use one of these.
+7. In the Cloudflare dashboard, open **Workers & Pages** and select your Worker. Go to **Settings**, **Domains & Routes**, **Add**, then **Custom Domain**. Add `api.example.com`, then do it again for `manage.example.com`.
+8. Open `https://manage.example.com` and sign in. It should say **Home server is online**.
 
-   **With the button.** Cloudflare copies this repository to your GitHub or GitLab account,
-   creates the database, asks for the settings above and deploys. After that, every change
-   you push to your copy deploys by itself, including edits to `gateway.config.ts`.
-
-   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Chupp-Development-Works/OSapi-api-gateway)
-
-   **On the command line**, from the OSapi folder:
-
-       npx wrangler d1 create osapi        # paste the ID into wrangler.jsonc
-       cp .dev.vars.example .secrets.env   # fill in the settings above
-       npm run deploy -- --secrets-file .secrets.env
-
-   Git ignores `.secrets.env`. Cloudflare keeps the settings, so later you only need
-   `npm run deploy`.
-
-8. In the Cloudflare dashboard, open the Worker and go to Settings > Domains & Routes. Add
-   `api.example.com` and `manage.example.com` as custom domains.
-9. Open `https://manage.example.com`. It should ask you to log in, then show your home
-   server as online.
+> [!WARNING]
+> Don't use **Protect this Worker behind Access**. It covers the whole Worker, so everyone who calls your API would have to sign in.
 
 To change a setting later, edit it in the Worker's settings in the dashboard.
 
-A missing or wrong setting never opens anything. The API answers `gateway_misconfigured`,
-`home_auth_failed` or `home_offline`, and the manager stays locked. The manager also checks
-the login itself, so removing its Access application locks it instead of opening it.
+### 4. First steps
 
-The demo guestbook has no spam protection or moderation. Do not leave it public.
+1. **Try your page.** Open `https://api.example.com` and post a message in the guestbook.
+2. **Turn your server off and reload.** The page still opens, and says the server is offline.
+3. **Add a service.** In the manager, on the **Services** tab, select **Add service** to [make a key](#services).
+4. **Connect your own API.** [Point OSapi at it](#use-your-own-api) and [list its routes](#routes).
 
-## Gateway errors
+Don't leave the guestbook open to everyone. It has no spam protection.
 
-| Status | `error` | Meaning |
-|---|---|---|
-| 403 | `access_denied` | The route needs a service key or an allowed IP |
-| 404 | `not_found` | Path is not in the config |
-| 405 | `method_not_allowed` | Path is listed, method is not |
-| 500 | `gateway_misconfigured` | Bad `HOME_ORIGIN` or missing service token |
-| 500 | `access_check_failed` | The database is missing or its tables were not created |
-| 502 | `home_auth_failed` | Access asked for a login: check the token and policy |
-| 503 | `home_offline` | Server or tunnel is down, or took too long to answer |
+## Start and stop your server's API
 
-A 502 or 504 sent by your own API is also reported as `home_offline`, because it looks
-the same as one from Cloudflare. A wrong service token can also appear as a plain 401 or 403.
+On Debian, it runs as a service named `osapi`.
+
+| To do this | Run this |
+| --- | --- |
+| See if it's running | `systemctl status osapi` |
+| Stop it until the next reboot | `systemctl stop osapi` |
+| Stop it for good | `systemctl disable --now osapi` |
+| Turn it back on | `systemctl enable --now osapi` |
+| See what went wrong | `journalctl -u osapi` |
+
+With Docker, use `docker compose stop` and `docker compose start` in `demo/docker`. It stays stopped after a reboot.
+
+OSapi itself needs no service. It runs on Cloudflare and is always on.
+
+## Manage who gets in
+
+Open `manage.example.com` and sign in.
+
+| Tab | What you can do |
+| --- | --- |
+| Overview | See if your server is online, and the latest problems. |
+| Services | Make a key for each program that calls your API, and revoke it. |
+| IPs | Let an address in without a key. |
+| Routes | See what can reach your server, and who can call it. |
+| Activity | See blocked calls and server problems. |
+
+Changes work right away. You don't need to deploy again.
+
+### Services
+
+1. On the **Services** tab, select **Add service** and enter a name, such as "Discord bot".
+2. Choose the routes it can use, or leave it on every route.
+3. Copy the key. It's only shown once.
+
+The service sends its key with every call:
+
+```sh
+curl -H "X-OSapi-Key: osapi_..." https://api.example.com/api/stats
+```
+
+Never put a key in a web page or an app you give to people, because anyone can read it there. Make those routes public, and use your own login in your API.
+
+### IPs
+
+An allowed address can use private routes without a key. Everyone behind the same address gets in, and home and phone addresses change, so use keys for services.
+
+## Routes
+
+`gateway.config.ts` lists what can reach your server. Nothing else gets through.
+
+```ts
+routes: [
+  { path: "/api/posts", methods: ["GET", "POST"], access: "public" },
+  { path: "/api/backup", methods: ["POST"], access: "key" },
+  { path: "/api/stats/*", methods: ["GET"] },
+],
+```
+
+**Who can call it**
+
+| `access` | Who gets in |
+| --- | --- |
+| `private` | An allowed IP or a service key. This is the default. |
+| `key` | Always a service key. |
+| `public` | Anyone. |
+
+**Which addresses it covers**
+
+| `path` | What it covers |
+| --- | --- |
+| `/api/posts` | Only that address |
+| `/api/posts/:id` | One more part, such as `/api/posts/7` |
+| `/api/files/*` | Everything under `/api/files/` |
+
+To change your routes, edit the file in your copy on GitHub and commit. Cloudflare deploys it by itself.
+
+Put specific routes above broad ones, because the first match counts. If a broad route hides one below it, the deploy stops and tells you which.
+
+Files in `public/` are your page. Replace the guestbook with your own.
+
+## Use your own API
+
+1. In your tunnel, set the service URL to your API's address, such as `http://127.0.0.1:3000`.
+2. Make sure only the tunnel can reach that port. Let your API listen on `127.0.0.1`, or on another machine, allow only the tunnel's IP in the firewall.
+3. List its addresses in [`gateway.config.ts`](#routes).
+4. Turn off the guestbook with `systemctl disable --now osapi`.
+
+OSapi doesn't log your users in. Your API still has to check who may do what.
+
+## Update OSapi
+
+Copies don't update themselves. Your settings are in Cloudflare and your keys and IPs are in the database, so an update doesn't touch them.
+
+**OSapi.** In a copy of your repository, run these. The first is only needed once.
+
+```sh
+git remote add osapi https://github.com/Chupp-Development-Works/OSapi-api-gateway
+git fetch osapi
+git merge osapi/main --allow-unrelated-histories
+git push
+```
+
+If Git reports a conflict in `gateway.config.ts`, keep your own routes. In `wrangler.jsonc`, keep your own Worker name and database.
+
+**Your server.** Run the Debian installer again. It keeps your data and your tunnel's IP.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| "Home server is offline", or the error `home_offline` | On your server, run `systemctl status osapi`. Then check that the tunnel is connected, and that its service URL is right. |
+| It's still offline, and the tunnel is on another machine | Run the installer again with that machine's IP, as in [step 8](#2-add-a-tunnel). |
+| "Home rejected the gateway's token", or `home_auth_failed` | The policy for `home-api` must use **Service Auth** and include your token. Check the Client ID and Secret too. |
+| `gateway_misconfigured` | A setting is missing. `HOME_ORIGIN` has to start with `https://`. |
+| `access_denied` | The route needs a key or an allowed IP. The manager's **Activity** tab shows the call. |
+| `not_found` on a route you have | It isn't in [`gateway.config.ts`](#routes), or the change isn't deployed yet. |
+| `method_not_allowed` | Add the method, such as `POST`, to that route. |
+| The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address. |
+| `manage.example.com` shows `not_found` or the guestbook | `MANAGE_HOST` doesn't match the address you opened. |
+| Services are asked to sign in | Access covers `api.example.com`. Remove it there, and turn off **Protect this Worker behind Access**. |
+| The Debian installer says the API doesn't answer | Run `journalctl -u osapi`. Something else may be using port 8080. |
+
+A 502 or 504 from your own API also shows as `home_offline`, because it looks the same as one from Cloudflare.
+
+## Work on it locally
+
+You need [Node.js](https://nodejs.org) 22.19 or newer. On Debian and Ubuntu, the Linux command offers to install it for you.
+
+**Linux and macOS**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/install.sh | sh
+```
+
+**Windows,** in PowerShell
+
+```powershell
+irm https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/install.ps1 | iex
+```
+
+**With Git**
+
+```sh
+git clone https://github.com/Chupp-Development-Works/OSapi-api-gateway OSapi
+cd OSapi
+npm install
+```
+
+Then, in the `OSapi` folder:
+
+```sh
+npm run dev          # the gateway, at http://localhost:8787
+npm run dev:manage   # the manager, at http://localhost:8788
+npm run check        # the tests
+```
+
+These are for testing, so don't leave them running. The local manager has no login.
+
+To deploy without the button, put your settings in a file. Git ignores it.
+
+```sh
+npx wrangler login
+cp .dev.vars.example .secrets.env   # then fill it in
+npm run deploy -- --secrets-file .secrets.env
+```
+
+After the first time, `npm run deploy` is enough.
 
 ## What your API receives
 
-- `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto`, set by the gateway.
-  Values sent by visitors are removed.
-- `X-OSapi-Client`: `public`, `ip`, or `key:` and the ID of the key. The key itself is
-  removed. The manager's status check calls `/` as `manager`.
-- App cookies in both directions. Cookies starting with `cf_` or `__cf` are removed, so
-  the Access session never reaches a visitor. Do not use those prefixes for your own cookies.
+- **Who called:** `X-OSapi-Client` is `public`, `ip`, or `key:` and the key's ID. The key itself is removed. The manager's own check calls `/` as `manager`.
+- **Where from:** `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto`. OSapi sets these, and removes any that a visitor sends.
+- **Cookies:** passed both ways, except ones that start with `cf_` or `__cf`. Those belong to Cloudflare, and could let a visitor past the lock on your tunnel.
 
-The gateway does not log your users in. Your API still has to check who may do what.
+If your tunnel uses a config file, `demo/cloudflared/config.example.yml` shows how to make it check the lock too.
 
 ## Limits
 
-Cloudflare plan limits apply, including 100,000 Worker requests a day on the free plan
-and 100 MB per request body on Free and Pro. Page loads count as Worker requests too. Do not use this to serve video or large files.
-
-The manager keeps the last 1,000 problems, including the caller's IP address and the path
-without its query string.
-
-## Tests
-
-    npm run check
+- **100,000 requests a day** on Cloudflare's free plan. Opening your page counts too.
+- **100 MB per upload** on Cloudflare's Free and Pro plans.
+- **Not for video or large files.** Cloudflare restricts sending those through a tunnel.
+- **Offline means offline.** Your page stays up, but your API's data isn't saved for later yet. That's planned.
+- **No rate limits yet.** A public route can be called as often as someone likes.
+- **The Activity tab keeps the last 1,000 problems,** with each caller's IP. During a flood only some are recorded.
 
 ## License
 
 OSapi is open source under the [GNU Affero General Public License, version 3](LICENSE).
-If you change it and other people use your version, even only over the internet, you have to
-offer them the source code of that version under the same license.
+
+- **You can** use it, change it and share it for free.
+- **If you change it and other people use your version,** even only over the internet, you have to offer them the source code of that version under the same license.
 
 This is a summary. The license itself is what counts.

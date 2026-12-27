@@ -1,56 +1,100 @@
 #!/bin/bash
-# Installs the demo API in its own Debian 12 or 13 container or VM, with nginx and PHP-FPM.
-# Usage, as root:  bash home-debian.sh TUNNEL_IP
-#   TUNNEL_IP  address of the machine running cloudflared, or 127.0.0.1 when it is this one
+# Installs the demo API on Debian 12 or 13 as a service named osapi. Run it as root.
+#
+#   bash home-debian.sh             only this machine can reach the API
+#   bash home-debian.sh TUNNEL_IP   the machine with that address can reach it too
+#
+# Run it again at any time to update, or to add or change the tunnel address.
 set -euo pipefail
 
 RAW=https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main
-SITE=/etc/nginx/sites-available/osapi-home
+CONF=/etc/osapi/nginx.conf
 
 fail() { echo "OSapi: $1" >&2; exit 1; }
 
+# Removes only the files this script made, by name.
+clean_up() {
+  rm -f "$tmp/index.php" "$tmp/nginx.conf" "$tmp/osapi.service"
+  rmdir "$tmp" 2>/dev/null || true
+}
+
 main() {
   local tunnel_ip=${1:-}
-  [ -n "$tunnel_ip" ] || fail "give the IP of your cloudflared container, for example: bash home-debian.sh 192.168.1.20"
-  [[ $tunnel_ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "$tunnel_ip is not an IPv4 address"
+  # Without an address, keep the one from last time, so an update does not cut off the tunnel.
+  if [ -z "$tunnel_ip" ] && [ -f "$CONF" ]; then
+    tunnel_ip=$(sed -n 's/^ *allow \([0-9.]*\);$/\1/p' "$CONF" | grep -v '^127\.' | head -n 1 || true)
+  fi
+  [ -z "$tunnel_ip" ] || [[ $tunnel_ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "$tunnel_ip is not an IPv4 address"
   [ "$(id -u)" = 0 ] || fail "run this as root"
   command -v apt-get >/dev/null || fail "this needs Debian"
+  [ -d /run/systemd/system ] || fail "this machine does not use systemd, so it cannot run the service"
 
   local had_nginx=
   ! command -v nginx >/dev/null || had_nginx=yes
-  apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl nginx php-fpm php-sqlite3
+  echo "Installing nginx and PHP..."
+  apt-get update -qq </dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl nginx php-fpm php-sqlite3 </dev/null >/dev/null
 
   tmp=$(mktemp -d)
-  # Removes only the files this script made, by name.
-  trap 'rm -f "$tmp/index.php" "$tmp/site.conf"; rmdir "$tmp"' EXIT
+  trap clean_up EXIT
   curl -fsSL "$RAW/demo/home-api/index.php" -o "$tmp/index.php"
-  curl -fsSL "$RAW/demo/nginx/osapi-home.conf" -o "$tmp/site.conf"
+  curl -fsSL "$RAW/demo/nginx/nginx.conf" -o "$tmp/nginx.conf"
+  curl -fsSL "$RAW/demo/nginx/osapi.service" -o "$tmp/osapi.service"
 
-  # Only this machine and the tunnel may call the API.
-  sed -i "s/^\( *\)# ACCESS$/\1allow 127.0.0.1;\n\1allow $tunnel_ip;\n\1deny all;/" "$tmp/site.conf"
-  grep -q 'deny all;' "$tmp/site.conf" || fail "could not lock the site down, so nothing was installed"
+  if [ -n "$tunnel_ip" ]; then
+    sed -i -e 's/listen 127\.0\.0\.1:8080;/listen 8080;/' \
+      -e "s/^\( *\)# ACCESS$/\1allow 127.0.0.1;\n\1allow $tunnel_ip;\n\1deny all;/" "$tmp/nginx.conf"
+    grep -q 'deny all;' "$tmp/nginx.conf" || fail "could not lock the API down, so nothing was changed"
+  fi
+  local php_fpm
+  php_fpm=php$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')-fpm
+  sed -i "s/PHP_FPM/$php_fpm/" "$tmp/osapi.service"
 
-  install -d /opt/osapi-home
+  # The first version of this script ran inside the main nginx.
+  if [ -L /etc/nginx/sites-enabled/osapi-home ]; then
+    rm -f /etc/nginx/sites-enabled/osapi-home
+    systemctl try-restart nginx || true
+  fi
+  # Only osapi is needed here. An nginx that was already in use is left alone.
+  [ -n "$had_nginx" ] || systemctl disable --quiet --now nginx || true
+
+  install -d /opt/osapi-home /etc/osapi "/etc/systemd/system/$php_fpm.service.d"
   install -d -o www-data -g www-data -m 750 /var/lib/osapi-home
   install -m 644 "$tmp/index.php" /opt/osapi-home/index.php
-  install -m 644 "$tmp/site.conf" "$SITE"
-  ln -sfn "$SITE" /etc/nginx/sites-enabled/osapi-home
-  # The sample site opens port 80 for nothing, and stops nginx from starting without IPv6.
-  [ -n "$had_nginx" ] || rm -f /etc/nginx/sites-enabled/default
-  nginx -t
-  systemctl reload-or-restart nginx
+  install -m 644 "$tmp/nginx.conf" "$CONF"
+  install -m 644 "$tmp/osapi.service" /etc/systemd/system/osapi.service
+  printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n' \
+    >"/etc/systemd/system/$php_fpm.service.d/osapi.conf"
+  nginx -t -q -c "$CONF"
 
-  curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8080/api/posts >/dev/null || fail "the API does not answer. See /var/log/nginx/error.log"
-  cat <<EOF
+  systemctl daemon-reload
+  systemctl enable --quiet "$php_fpm" osapi
+  systemctl restart "$php_fpm" osapi
 
-The home API is running on port 8080. Only $tunnel_ip can reach it.
+  curl --noproxy '*' -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/posts >/dev/null ||
+    fail "the API does not answer. Look at: journalctl -u osapi"
 
-Next: protect the tunnel hostname in Cloudflare Access BEFORE adding its route.
-See "Lock the tunnel" in the readme. The route then points to:
-
-  http://$(hostname -I | awk '{print $1}'):8080
-EOF
+  echo
+  echo "Done. Your home API is running, and starts by itself after a reboot or a crash."
+  echo
+  echo "  systemctl status osapi          is it running?"
+  echo "  systemctl stop osapi            stop it until the next reboot"
+  echo "  systemctl disable --now osapi   stop it for good"
+  echo "  systemctl enable --now osapi    turn it back on"
+  echo
+  if [ -n "$tunnel_ip" ]; then
+    echo "Only this machine and $tunnel_ip can reach it. In your tunnel, use this service URL:"
+    echo
+    echo "  http://$(hostname -I | awk '{print $1}'):8080"
+  else
+    echo "Only this machine can reach it. If your tunnel runs here too, use this service URL:"
+    echo
+    echo "  http://127.0.0.1:8080"
+    echo
+    echo "If your tunnel runs on another machine, run this again with that machine's IP."
+  fi
+  echo
+  echo "Next: \"2. Add a tunnel\" in the readme. Make the lock before you add the route."
 }
 
 main "$@"
