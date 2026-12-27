@@ -452,6 +452,20 @@ test("a route can let in only the services and IPs you pick", async () => {
   assert.equal((await route("/api/secret")).keys, null, "public routes keep no list");
 });
 
+test("a server that only redirects to itself is not online", async () => {
+  const state = async (location: string, headers: Record<string, string> = {}) => {
+    const fake = mock.method(globalThis, "fetch", async () => new Response(null, { status: 301, headers: { location, ...headers } }));
+    // Local, so the check itself is the only thing that is fetched.
+    const res = await handleManage(new Request("http://localhost/api/home"), { ...(env as object), MANAGE_HOST: "localhost" } as never, cfg, {} as never);
+    fake.mock.restore();
+    return ((await res.json()) as { state: string }).state;
+  };
+  assert.equal(await state("http://127.0.0.1:1/"), "home_redirects");
+  assert.equal(await state("/"), "home_redirects");
+  assert.equal(await state("/login"), "online", "a normal redirect is an answer");
+  assert.equal(await state("/", { "set-cookie": "seen=1" }), "online", "a first visit can set a cookie and come back");
+});
+
 test("versions compare by number", () => {
   assert.ok(isNewer("0.10.0", "0.9.9"));
   assert.ok(isNewer("1.0.0", "0.9.9"));

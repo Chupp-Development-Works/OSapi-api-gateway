@@ -8,15 +8,15 @@ It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Chupp-Development-Works/OSapi-api-gateway)
 
-![The manager, with two services that have their own keys](docs/manage.png)
+![The manager's Routes tab, which shows who can call each route](docs/manage.png)
 
 ## Contents
 
 - [What it does](#what-it-does)
 - [Install](#install): [your server](#1-set-up-your-server), [the tunnel](#2-add-a-tunnel), [OSapi](#3-deploy-osapi), [first steps](#4-first-steps)
 - [Start and stop your server's API](#start-and-stop-your-servers-api)
-- [Manage who gets in](#manage-who-gets-in): [services](#services), [look at a route](#look-at-a-route), [IPs](#ips), [domains](#domains)
-- [Routes](#routes)
+- [Manage who gets in](#manage-who-gets-in): [services](#services), [IPs](#ips), [domains](#domains)
+- [Routes](#routes): [who can call it](#who-can-call-it), [paths](#paths), [look at a route](#look-at-a-route), [the config file](#start-from-a-file)
 - [Use your own API](#use-your-own-api)
 - [Update OSapi](#update-osapi)
 - [Troubleshooting](#troubleshooting)
@@ -30,10 +30,11 @@ It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run
 - Keeps your page online when your server is off, and tells it that the server is offline
 - Keeps your server private. You don't open any ports, and your home IP stays hidden.
 - Only lets through the routes you list. Everything else stops at Cloudflare.
-- Makes each route private, key-only or open to anyone, and lets you pick which services and IPs can call it
+- Lets you choose who can call each route: anyone, or only the services and IPs you pick
 - Gives every service its own key, which you can limit to certain routes and revoke
 - Lets you allow IP addresses, for a day or for good
 - Lets pages on the websites you choose call your API
+- Opens a private route from the manager, with a link that stops after 10 minutes
 - Shows blocked calls, and whether your server is online
 - Has a private manager, behind your own Cloudflare login
 
@@ -135,6 +136,8 @@ Open `https://home-api.example.com/api/posts` in your browser. You should be ref
 **Add your addresses**
 
 7. In the Cloudflare dashboard, open **Workers & Pages** and select your Worker. Go to **Settings**, **Domains & Routes**, **Add**, then **Custom Domain**. Add `api.example.com`, then do it again for `manage.example.com`.
+
+   **Does `api.example.com` already go to your server,** such as through Nginx Proxy Manager? Turn it off there and delete its DNS record in Cloudflare first. Otherwise calls keep going around OSapi.
 8. Open `https://manage.example.com` and sign in. It should say **Home server is online**.
 
 > [!WARNING]
@@ -173,7 +176,7 @@ Open `manage.example.com` and sign in.
 
 | Tab | What you can do |
 | --- | --- |
-| Overview | See if your server is online, and the latest problems. |
+| Overview | See if your server is online, how many services, IPs, domains and routes you have, and the latest problems. |
 | Services | Make a key for each program that calls your API, and revoke it. |
 | IPs | Let an address in without a key. |
 | Domains | Choose which websites' pages can call your API. |
@@ -191,7 +194,7 @@ At the bottom of the sidebar:
 ### Services
 
 1. On the **Services** tab, select **Add service** and enter a name, such as "Discord bot".
-2. Choose the routes it can use, or leave it on every route.
+2. Choose the routes it can use, or leave it on every route. A route that [only lets in services you picked](#who-can-call-it) isn't part of "every route", so choose that one by name.
 3. Copy the key. It's only shown once.
 
 The service sends its key with every call:
@@ -202,17 +205,9 @@ curl -H "X-OSapi-Key: osapi_..." https://api.example.com/api/stats
 
 Never put a key in a web page or an app you give to people, because anyone can read it there. Make those routes public, and use your own login in your API.
 
-### Look at a route
-
-On the **Routes** tab, select a path to open it in a new tab. The first time, OSapi may ask for your API's address, such as `api.example.com`. If a route covers many paths, you choose which one.
-
-A browser can't send a key, so for private and key-only routes the link carries a token instead. It only works for that one path, can only read, and stops after 10 minutes. Anyone you send the link to can open it until then. Your server never sees the token.
-
-Routes that don't answer `GET` can't be opened this way.
-
 ### IPs
 
-An allowed address can use private routes without a key, unless you [pick others for a route](#routes). Everyone behind the same address gets in, and home and phone addresses change, so use keys for services.
+An allowed address can use private routes without a key, unless you [pick others for a route](#who-can-call-it). Everyone behind the same address gets in, and home and phone addresses change, so use keys for services.
 
 ### Domains
 
@@ -232,32 +227,46 @@ This isn't a lock. Browsers follow it, but a program can pretend to be any websi
 Routes are what can reach your server. Nothing else gets through.
 
 1. On the **Routes** tab, select **Add route**, or **Edit** on one you have.
-2. Enter the path, and choose the methods it accepts.
-3. Choose who can call it.
-4. For a private or key-only route, pick which services and IPs. Leave it on **Any** to let all of them in, including ones you add later.
-5. Save. It takes about 10 seconds to apply.
+2. Enter the [path](#paths), and choose the methods it accepts.
+3. Choose [who can call it](#who-can-call-it), and save.
 
-When you pick a service, it can use the route right away, even if its key was limited to other routes. Services you didn't pick stay out, also when their key works on every route. If you revoke the last one you picked, nobody gets in until you choose again.
+<img src="docs/route.png" width="560" alt="The form for a route, with the Discord bot service and the Office IP picked">
 
-If a service's key was limited to a path you rename, the key moves along. A specific route always goes before a broad one that covers it too, so you don't have to think about the order.
+If a service's key was limited to a path you rename, the key moves along.
 
-**Who can call it**
+### Who can call it
 
-| `access` | Who gets in |
+| Setting | Who gets in | What you can pick |
+| --- | --- | --- |
+| **Allowed IP or key** | A service with its key, or an allowed IP. Either one is enough. New routes start with this. | Services and IPs |
+| **Key only** | A service with its key | Services |
+| **Anyone** | Everyone on the internet | Nothing |
+
+**Any service** and **Any allowed IP** are on until you turn them off, and include ones you add later. Turn one off to pick from a list.
+
+- **The ones you pick get in right away,** even if a service's key was limited to other routes.
+- **Everyone else stays out.** That includes keys that work on every route.
+- **If you remove the last one you picked, nobody gets in** until you choose again.
+
+### Paths
+
+| Path | What it covers |
 | --- | --- |
-| `private` | An allowed IP or a service key. This is the default. |
-| `key` | Always a service key. You can also [look at it](#look-at-a-route) from the manager. |
-| `public` | Anyone. |
-
-**Which addresses it covers**
-
-| `path` | What it covers |
-| --- | --- |
-| `/api/posts` | Only that address |
+| `/api/posts` | Only that path |
 | `/api/posts/:id` | One more part, such as `/api/posts/7` |
 | `/api/files/*` | Everything under `/api/files/` |
 
-**Starting from a file**
+If two routes cover the same call, the more specific one counts. The manager puts them in the right order for you.
+
+### Look at a route
+
+On the **Routes** tab, select a path to open it in a new tab. The first time, OSapi may ask for your API's address, such as `api.example.com`. If a route covers many paths, you choose which one.
+
+A browser can't send a key, so for private and key-only routes the link carries a token instead. It only works for that one path, can only read, and stops after 10 minutes. Anyone you send the link to can open it until then. Your server never sees the token.
+
+Routes that don't answer `GET` can't be opened this way.
+
+### Start from a file
 
 `gateway.config.ts` holds the starting routes. OSapi uses it until the first time you change a route in the manager. After that, the manager is in charge and edits to the file have no effect.
 
@@ -269,9 +278,15 @@ routes: [
 ],
 ```
 
-In the file, put specific routes above broad ones, because the first match counts. If a broad route hides one below it, the deploy stops and tells you which.
+| `access` | In the manager |
+| --- | --- |
+| `"private"`, or left out | Allowed IP or key |
+| `"key"` | Key only |
+| `"public"` | Anyone |
 
-Files in `public/` are your page. Replace the guestbook with your own.
+You pick services and IPs in the manager, not in the file.
+
+In the file, put specific routes above broad ones, because the first match counts. If a broad route hides one below it, the deploy stops and tells you which.
 
 ## Use your own API
 
@@ -279,12 +294,13 @@ Files in `public/` are your page. Replace the guestbook with your own.
 2. Make sure only the tunnel can reach that port. Let your API listen on `127.0.0.1`, or on another machine, allow only the tunnel's IP in the firewall.
 3. Add its paths on the manager's [**Routes**](#routes) tab.
 4. Turn off the guestbook with `systemctl disable --now osapi`.
+5. Files in `public/` are your page. Replace the guestbook with your own.
 
 OSapi doesn't log your users in. Your API still has to check who may do what.
 
 ## Update OSapi
 
-Copies don't update themselves. Your settings are in Cloudflare and your keys and IPs are in the database, so an update doesn't touch them.
+Copies don't update themselves. Your settings are in Cloudflare, and your services, IPs, domains and routes are in the database. An update doesn't touch them.
 
 **OSapi.** The manager shows the version you have, and tells you when there's a newer one. In a copy of your repository on your computer, run these:
 
@@ -306,8 +322,11 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 | "Home server is offline", or the error `home_offline` | On your server, run `systemctl status osapi`. Then check that the tunnel is connected, and that its service URL is right. |
 | It's still offline, and the tunnel is on another machine | Run the installer again with that machine's IP, as in [step 8](#2-add-a-tunnel). |
 | "Home rejected the gateway's token", or `home_auth_failed` | The policy for `home-api` must use **Service Auth** and include your token. Check the Client ID and Secret too. |
+| "Home server only sends redirects" | `home-api.example.com` goes to a reverse proxy, such as Nginx Proxy Manager, and not to your tunnel. Remove it there and delete its DNS record, then [add it to your tunnel](#2-add-a-tunnel). |
 | `gateway_misconfigured` | A setting is missing. `HOME_ORIGIN` has to start with `https://`. |
 | `access_denied` | The route needs a key or an allowed IP. The manager's **Problems** tab shows the call. |
+| `access_denied` with a key that works on other routes | [Edit the route](#who-can-call-it) and pick that service. |
+| Routes, keys and domains have no effect | `api.example.com` still goes straight to your server. Do [step 7](#3-deploy-osapi) again. To check, open `https://api.example.com/icon.svg`. If you see the OSapi logo, it goes through OSapi. |
 | `not_found` on a route you have | It isn't on the manager's [**Routes**](#routes) tab. |
 | `method_not_allowed` | Add the method, such as `POST`, to that route. |
 | Edits to `gateway.config.ts` do nothing | A route was changed in the manager, which is now in charge. Make the change there. |

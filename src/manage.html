@@ -19,24 +19,24 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   h1, h2, p { margin: 0; }
-  h1 { font-size: 1.5rem; line-height: 1.3; }
+  h1 { font-size: 1.75rem; line-height: 1.25; }
   h2 { font-size: 1.0625rem; }
   code { font: .9em ui-monospace, monospace; }
   .soft { color: var(--soft); }
   .error { color: var(--bad); }
 
   /* The page itself never scrolls. Only long tables do, inside their own panel. */
-  body { margin: 0; height: 100dvh; overflow: hidden; display: grid; grid-template-columns: 236px minmax(0, 1fr); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
-  aside { background: var(--side); color: #c3cddd; padding: 24px 14px 20px; display: flex; flex-direction: column; gap: 28px; min-height: 0; position: relative; z-index: 5; }
+  body { margin: 0; height: 100dvh; overflow: hidden; display: grid; grid-template-columns: 264px minmax(0, 1fr); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  aside { background: var(--side); color: #c3cddd; padding: 32px 18px 24px; display: flex; flex-direction: column; gap: 36px; min-height: 0; position: relative; z-index: 5; }
   .brand { display: flex; align-items: center; gap: 12px; padding: 0 10px; color: #fff; font-weight: 600; line-height: 1.25; }
   .brand svg { width: 34px; height: 34px; flex: none; border-radius: 8px; box-shadow: 0 0 0 1px #ffffff26; }
-  nav { display: flex; flex-direction: column; gap: 3px; }
-  nav a { padding: 10px 12px; border-radius: 8px; color: inherit; text-decoration: none; display: flex; justify-content: space-between; gap: 8px; }
+  nav { display: flex; flex-direction: column; gap: 6px; }
+  nav a { padding: 11px 14px; border-radius: 8px; color: inherit; text-decoration: none; display: flex; justify-content: space-between; gap: 8px; }
   nav a:hover { background: #ffffff0d; color: #fff; }
   nav a[aria-current] { background: #ffffff1a; color: #fff; font-weight: 600; }
   nav .alert { background: #ff8585; color: #22080a; border-radius: 99px; padding: 0 8px; font-size: .875rem; font-weight: 600; align-self: center; }
 
-  .side-end { margin-top: auto; display: grid; gap: 4px; }
+  .side-end { margin-top: auto; display: grid; gap: 8px; }
   .side-end .version { color: #c3cddd; font-weight: 400; font-size: .92rem; text-align: left; border: 0; background: none; min-height: 0; padding: 0 12px 10px; }
   .side-end .version:hover { color: #fff; text-decoration: underline; }
   .side-end .update { background: #ffd63d; border-color: #ffd63d; color: #1d1700; text-align: left; margin-bottom: 8px; }
@@ -64,23 +64,25 @@
   .phone-only { display: none; }
 
   main { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  #load-error { padding: .75rem 2rem; background: var(--card); border-bottom: 1px solid var(--line); }
-  .view { grid-row: 2; min-height: 0; padding: 1.75rem 2rem 2rem; display: flex; flex-direction: column; gap: 1.25rem; }
-  .top { display: flex; gap: 1rem; align-items: start; justify-content: space-between; }
-  .top p { max-width: 62ch; margin-top: .25rem; }
+  #load-error { padding: 1rem 3rem; background: var(--card); border-bottom: 1px solid var(--line); }
+  .view { grid-row: 2; min-height: 0; width: 100%; max-width: 96rem; margin-inline: auto; padding: clamp(1.75rem, 6vh, 3.5rem) 3rem clamp(1.5rem, 5vh, 3rem); display: flex; flex-direction: column; gap: clamp(1.25rem, 3.5vh, 2rem); }
+  .top { display: flex; gap: 2rem; align-items: start; justify-content: space-between; }
+  .top p { max-width: 62ch; margin-top: .5rem; }
   .top button { flex: none; }
-  h1:focus { outline: none; }
+  /* Opening a tab puts the focus here. It is a starting point, not a control. */
+  h1:focus, .view:focus-visible { outline: none; }
 
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
   .panel { overflow: auto; min-height: 0; }
-  .empty { padding: 3rem 1.5rem; text-align: center; color: var(--soft); }
+  .empty { padding: clamp(2.5rem, 9vh, 5rem) 2rem; text-align: center; color: var(--soft); }
   table { width: 100%; border-collapse: collapse; }
   th { position: sticky; top: 0; background: var(--card); text-align: left; font-size: .875rem; font-weight: 500; color: var(--soft); box-shadow: inset 0 -1px var(--line); }
-  th, td { padding: .7rem 1.25rem; white-space: nowrap; }
+  th, td { padding: 1.05rem 1.75rem; white-space: nowrap; }
+  th { padding-block: .9rem; }
   td { border-top: 1px solid var(--line); }
   tbody tr:first-child td { border-top: 0; }
   thead td { position: sticky; top: 0; background: var(--card); border: 0; box-shadow: inset 0 -1px var(--line); }
-  td:last-child:has(button) { text-align: right; padding-block: .45rem; position: sticky; right: 0; background: var(--card); }
+  td:last-child:has(button) { text-align: right; padding-block: .7rem; position: sticky; right: 0; background: var(--card); }
 
   .state { display: inline-flex; align-items: center; gap: .5em; font-weight: 600; }
   .state::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: currentColor; flex: none; }
@@ -97,38 +99,46 @@
   input[type="checkbox"] { width: 1.15rem; height: 1.15rem; min-height: 0; accent-color: var(--pick); margin: 0; }
   :focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
 
-  .home { padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  .home { padding: 1.6rem 1.75rem; display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; }
+  .home p { margin-top: .35rem; max-width: 70ch; }
+  .home button { flex: none; }
   .home .state { font-size: 1.25rem; }
-  .buttons { display: inline-flex; gap: .5rem; }
-  .boxes { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+  .buttons { display: inline-flex; gap: .75rem; }
+  .boxes { display: flex; flex-wrap: wrap; gap: 0 1.4rem; }
   .address { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .6rem; }
   .address strong { font-weight: 600; overflow-wrap: anywhere; }
   .link, .link:hover { border: 0; background: none; padding: 0; min-height: 0; border-radius: 4px; color: var(--pick); font-weight: 400; text-decoration: underline; text-underline-offset: .22em; }
-  .facts { display: grid; grid-template-columns: repeat(3, 1fr); }
-  .facts a { padding: 1rem 1.5rem; color: inherit; text-decoration: none; border-left: 1px solid var(--line); }
-  .facts a:first-child { border: 0; }
-  .facts a:hover span { text-decoration: underline; }
-  .facts strong { display: block; font-size: 1.5rem; line-height: 1.3; }
-  .recent { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
-  .recent header { padding: 1rem 1.25rem .5rem; display: flex; justify-content: space-between; }
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1rem, 3vh, 1.5rem); }
+  .facts a { padding: 1.4rem 1.75rem 1.5rem; color: inherit; text-decoration: none; }
+  .facts a:hover { border-color: var(--field); }
+  .facts strong { display: block; margin: .35rem 0 .3rem; font-size: 2.125rem; font-weight: 600; line-height: 1.15; }
+  .facts span { display: block; }
+  /* On a short window Overview scrolls, rather than squeezing the problems out of sight. */
+  #overview { overflow-y: auto; }
+  .recent { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 13rem; }
+  .recent header { padding: 1.4rem 1.75rem .6rem; display: flex; justify-content: space-between; gap: 1rem; }
   a { color: var(--pick); text-underline-offset: .22em; }
 
-  .filters { display: flex; flex-wrap: wrap; gap: .5rem; }
-  .filters button { min-height: 2.25rem; padding: .2rem .9rem; font-weight: 500; }
+  .filters { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .filters button { min-height: 2.4rem; padding: .25rem 1.1rem; font-weight: 500; }
   .filters [aria-pressed="true"] { background: var(--ink); color: var(--on); border-color: var(--ink); }
 
-  dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.5rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
+  dialog { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
   dialog::backdrop { background: #0008; }
-  dialog form, dialog > div { display: grid; gap: 1rem; }
+  dialog form, dialog > div { display: grid; gap: 1.4rem; }
   dialog h2 { font-size: 1.25rem; }
-  dialog label { display: grid; gap: .3rem; font-weight: 500; }
+  dialog label { display: grid; gap: .45rem; font-weight: 500; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   legend { padding: 0; font-weight: 500; }
-  fieldset label { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; font-weight: 400; overflow-wrap: anywhere; }
+  fieldset label { display: flex; align-items: center; gap: .7rem; margin-top: .75rem; font-weight: 400; overflow-wrap: anywhere; }
   .actions { display: flex; justify-content: end; gap: .6rem; margin-top: .25rem; }
   /* Save stays in view when a form is taller than the window. */
   dialog:has(> form) { padding-bottom: 0; }
-  dialog > form > .actions { position: sticky; bottom: 0; margin-top: -.5rem; padding-block: .75rem 1.5rem; background: var(--card); }
+  dialog > form > .actions { position: sticky; bottom: 0; margin-top: -.6rem; padding-block: 1rem 2rem; background: var(--card); }
+  /* Help belongs to the field above it. */
+  dialog label + .soft, dialog label + p { margin-top: -.8rem; }
+  #route-dialog { width: min(40rem, calc(100vw - 2rem)); }
+  .pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 2rem; align-items: start; }
   .with-button { display: flex; gap: .5rem; }
   .with-button button { flex: none; }
   .secret { background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1rem; overflow-wrap: anywhere; }
@@ -151,11 +161,18 @@
     nav a { flex: 1 1 auto; min-width: 0; justify-content: center; padding: .7rem .2rem; font-size: .8125rem; }
     td:last-child:has(.buttons) { position: static; }
     nav .alert { width: 9px; height: 9px; padding: 0; overflow: hidden; text-indent: 20px; margin-left: -4px; }
-    .view { padding: 1.25rem 1rem 1rem; gap: 1rem; }
-    .top { flex-wrap: wrap; }
-    .home, .facts a { padding: .9rem 1rem; }
-    .facts span { font-size: .875rem; }
-    th, td { padding-inline: 1rem; }
+    .view { padding: 1.75rem 1.25rem 1.5rem; gap: 1.5rem; }
+    #load-error { padding-inline: 1.25rem; }
+    .top { flex-wrap: wrap; gap: 1.1rem; }
+    .home { padding: 1.25rem; flex-wrap: wrap; }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+    .facts a { padding: 1.1rem 1.25rem 1.2rem; }
+    .facts .soft { font-size: .92rem; }
+    .recent header { padding-inline: 1.25rem; }
+    th, td { padding-inline: 1.25rem; }
+    dialog { padding: 1.5rem; }
+    dialog > form > .actions { padding-bottom: 1.5rem; }
+    .pickers { grid-template-columns: minmax(0, 1fr); }
     #toast { left: 1rem; right: 1rem; bottom: 5rem; }
   }
 </style>
@@ -199,10 +216,11 @@
       <div role="status"><span class="state" id="home">Checking home server</span><p class="soft" id="home-detail"></p></div>
       <button type="button" id="check-home">Check again</button>
     </div>
-    <div class="card facts">
-      <a href="#services"><strong id="f-keys">0</strong><span>Services with a key</span></a>
-      <a href="#ips"><strong id="f-ips">0</strong><span>Allowed IPs</span></a>
-      <a href="#routes"><strong id="f-public">0</strong><span>Routes open to anyone</span></a>
+    <div class="facts">
+      <a class="card" href="#services"><span>Services</span><strong id="f-services"></strong><span class="soft" id="n-services"></span></a>
+      <a class="card" href="#ips"><span>Allowed IPs</span><strong id="f-ips"></strong><span class="soft" id="n-ips"></span></a>
+      <a class="card" href="#domains"><span>Allowed domains</span><strong id="f-domains"></strong><span class="soft" id="n-domains"></span></a>
+      <a class="card" href="#routes"><span>Routes</span><strong id="f-routes"></strong><span class="soft" id="n-routes"></span></a>
     </div>
     <div class="card recent">
       <header><h2>Latest problems</h2><a href="#problems">See all</a></header>
@@ -318,6 +336,7 @@
       <option value="private">Allowed IP or key</option><option value="key">Key only</option><option value="public">Anyone</option>
     </select></label>
     <p id="access-help"></p>
+    <div class="pickers" id="pickers">
     <fieldset id="route-keys"><legend>Which services</legend>
       <label><input type="checkbox" id="any-key"> Any service</label>
       <div id="key-choices"></div>
@@ -326,6 +345,7 @@
       <label><input type="checkbox" id="any-ip"> Any allowed IP</label>
       <div id="ip-choices"></div>
     </fieldset>
+    </div>
     <p class="error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>
@@ -378,6 +398,7 @@
     online: "Home server is online",
     home_offline: "Home server is offline",
     home_auth_failed: "Home rejected the gateway's token",
+    home_redirects: "Home server only sends redirects",
     gateway_misconfigured: "Gateway is not set up yet",
   };
   const ACCESS = { public: ["Anyone", "warn"], private: ["Allowed IP or key", "good"], key: ["Key only", "good"] };
@@ -536,7 +557,7 @@
     const { value } = $("route-dialog").querySelector("[name=access]");
     $("access-help").textContent = ACCESS_HELP[value];
     $("access-help").className = value === "public" ? "warn" : "soft";
-    $("route-keys").hidden = value === "public";
+    $("pickers").hidden = value === "public";
     $("route-ips").hidden = value !== "private";
     $("key-choices").hidden = $("any-key").checked;
     $("ip-choices").hidden = $("any-ip").checked;
@@ -632,9 +653,17 @@
     const activeIps = ips.filter((i) => !expired(i)).length;
     renderAccount();
     $("use-my-ip").hidden = !state.yourIp;
-    $("f-keys").textContent = keys.length;
-    $("f-ips").textContent = activeIps;
-    $("f-public").textContent = routes.filter((r) => r.access === "public").length;
+    const fact = (name, number, note, warn = false) => {
+      $("f-" + name).textContent = number;
+      $("n-" + name).textContent = note;
+      $("n-" + name).className = warn ? "warn" : "soft";
+    };
+    const recent = keys.filter((k) => k.last_used_at && Date.now() / 1000 - k.last_used_at < 7 * 86400).length;
+    const open = routes.filter((r) => r.access === "public").length;
+    fact("services", keys.length, keys.length ? `${recent || "None"} used this week` : "No keys yet");
+    fact("ips", activeIps, activeIps ? "No key needed" : "None yet");
+    fact("domains", domains.length, domains.length ? "Others are refused" : "Your API decides");
+    fact("routes", routes.length, !routes.length ? "Nothing gets through" : open ? `${open} open to anyone` : "None open to anyone", open > 0);
 
     table("recent-table", EVENT_HEADINGS, events.slice(0, 5).map(eventRow), "No problems recorded.");
     renderEvents();
@@ -679,6 +708,7 @@
       title = HOME[h.state] ?? h.state;
       detail = ok ? `Answered in ${h.ms} ms.`
         : { home_offline: "Check the server, your API and the tunnel.", home_auth_failed: "Check the service token and its policy.",
+            home_redirects: "Calls are sent back to the same address and never reach your API. Check that HOME_ORIGIN goes to your tunnel, not to a reverse proxy.",
             gateway_misconfigured: "Check HOME_ORIGIN, ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET in the Worker's settings." }[h.state] ?? "";
       if (ok && (h.status === 401 || h.status === 403)) detail += ` It replied with ${h.status}, so check the service token if calls fail.`;
     } catch { /* The title already says it. */ }

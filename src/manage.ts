@@ -156,9 +156,12 @@ async function homeStatus(request: Request, env: Env, cfg: GatewayConfig): Promi
   const probe = new Request(new URL("/", request.url), { method: "GET" });
   const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager");
   const misconfigured = response.status === 500 && (await response.clone().text()).includes("gateway_misconfigured");
+  // A reverse proxy that sends every call back to the same address also answers, but
+  // nothing gets through. With a cookie it can be a normal first visit instead.
+  const loops = response.headers.get("location") === probe.url && !response.headers.has("set-cookie");
   await response.body?.cancel();
   return json({
-    state: problem ?? (misconfigured ? "gateway_misconfigured" : "online"),
+    state: problem ?? (misconfigured ? "gateway_misconfigured" : loops ? "home_redirects" : "online"),
     status: response.status,
     ms: Date.now() - started,
   });
