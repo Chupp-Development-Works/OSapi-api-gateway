@@ -86,6 +86,22 @@ test("forwards body and query, replaces forged headers", async () => {
   assert.equal(h.cookie, "sid=ok");
 });
 
+// Node can't make a 101 answer, so this only covers what is sent.
+test("passes on a WebSocket upgrade, and no other kind", async () => {
+  const upgrade = async (to: string) => {
+    let sent = new Headers();
+    const HOME_NETWORK = { fetch: async (_url: URL, init: RequestInit) => { sent = new Headers(init.headers); return new Response("no", { status: 426 }); } };
+    const container = { address: "http://192.168.1.20:8080", secret: "s" };
+    const { response } = await proxyToHome(
+      new Request("https://site.test/live", { headers: { upgrade: to } }), { ...env, HOME_NETWORK } as never, 300, "public", undefined, container,
+    );
+    assert.equal(response.status, 426, "a refusal is passed on");
+    return sent.get("upgrade");
+  };
+  assert.equal(await upgrade("WebSocket"), "websocket");
+  assert.equal(await upgrade("h2c"), null);
+});
+
 test("a // path cannot change the host", async () => {
   reply = (_req, res) => res.end("home");
   assert.equal(await (await call("//evil.example/x", { method: "DELETE" })).text(), "home");

@@ -77,6 +77,8 @@ export async function proxyToHome(
   target.search = withoutToken(incoming.search);
 
   const sent = requestHeaders(request, incoming, env, caller);
+  // The only upgrade that is passed on.
+  if (request.headers.get("upgrade")?.toLowerCase() === "websocket") sent.set("upgrade", "websocket");
   if (container) {
     // These open a tunnel that has an address. This way there is none.
     sent.delete("cf-access-client-id");
@@ -154,6 +156,13 @@ export async function proxyToHome(
     return problem === "backend_offline"
       ? { response: gatewayError(503, problem, { "retry-after": "30" }), problem }
       : { response: gatewayError(502, problem), problem };
+  }
+
+  if (response.webSocket) {
+    // The visitor's connection gets a handshake of its own.
+    headers.delete("sec-websocket-accept");
+    headers.delete("sec-websocket-extensions");
+    return { response: new Response(null, { status: 101, headers, webSocket: response.webSocket }) };
   }
 
   return {
