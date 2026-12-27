@@ -143,10 +143,8 @@ Do the steps in this order, so nothing is public before its lock is in place.
 6. Create a second self-hosted Access application for `manage.example.com`, with an
    **Allow** policy for your own email address only. Copy its AUD tag.
 
-Do not put an Access application on `api.example.com`: services could not get past the login.
-
-   Protect that hostname only. Do not use "Protect this Worker behind Access", which would
-   also put a login in front of your API.
+Do not put an Access login on `api.example.com`, and do not turn on "Protect this Worker
+behind Access". Both put a login in front of your API that services cannot get past.
 
 **Deploy the gateway**
 
