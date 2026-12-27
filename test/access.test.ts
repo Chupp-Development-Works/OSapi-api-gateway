@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, mock, test } from "node:test";
 import { defineConfig, type Route } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
@@ -464,6 +465,19 @@ test("a server that only redirects to itself is not online", async () => {
   assert.equal(await state("/"), "home_redirects");
   assert.equal(await state("/login"), "online", "a normal redirect is an answer");
   assert.equal(await state("/", { "set-cookie": "seen=1" }), "online", "a first visit can set a cookie and come back");
+});
+
+test("every tab has help, and its links lead somewhere", async () => {
+  const [page, readme] = await Promise.all(["src/manage.html", "README.md"].map((f) => readFile(new URL(`../${f}`, import.meta.url), "utf8")));
+  const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m[1]!);
+  const tabs = all(page, /<section class="view" id="([^"]+)"/g);
+  const topics = all(page, /data-topic="([a-z]+)" data-title/g);
+  assert.ok(tabs.length > 0);
+  for (const tab of tabs) assert.ok(topics.includes(tab), `no help for ${tab}`);
+  const headings = all(readme, /^#{2,4} (.+)$/gm).map((h) => h.toLowerCase().replace(/[^\w\- ]/g, "").replaceAll(" ", "-"));
+  for (const guide of ["contents", ...all(page, /data-guide="([^"]+)"/g)]) assert.ok(headings.includes(guide), `the readme has no ${guide}`);
+  const help = page.slice(page.indexOf('<section id="help"'), page.indexOf("<dialog"));
+  for (const link of all(help, /href="#([^"]+)"/g)) assert.ok(tabs.includes(link), `no tab called ${link}`);
 });
 
 test("versions compare by number", () => {

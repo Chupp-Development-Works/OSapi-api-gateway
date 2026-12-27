@@ -36,7 +36,7 @@ It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run
 - Lets pages on the websites you choose call your API
 - Opens a private route from the manager, with a link that stops after 10 minutes
 - Shows blocked calls, and whether your server is online
-- Has a private manager, behind your own Cloudflare login
+- Has a private manager, behind your own Cloudflare login, with help on every tab
 
 ## Install
 
@@ -184,6 +184,10 @@ Open `manage.example.com` and sign in.
 | Problems | See blocked calls and server problems. |
 
 Changes work within about 10 seconds. You don't need to deploy again.
+
+**Help**, in the bottom right corner, explains the tab you're on in plain words. It stays open while you work, and shows what happens to a call step by step.
+
+![The Overview tab with help open, which explains what happens to a call](docs/help.png)
 
 At the bottom of the sidebar:
 

@@ -65,7 +65,7 @@
 
   main { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   #load-error { padding: 1rem 3rem; background: var(--card); border-bottom: 1px solid var(--line); }
-  .view { grid-row: 2; min-height: 0; width: 100%; max-width: 96rem; margin-inline: auto; padding: clamp(1.75rem, 6vh, 3.5rem) 3rem clamp(1.5rem, 5vh, 3rem); display: flex; flex-direction: column; gap: clamp(1.25rem, 3.5vh, 2rem); }
+  .view { grid-row: 2; min-height: 0; width: 100%; max-width: 96rem; margin-inline: auto; padding: clamp(1.75rem, 6vh, 3.5rem) 3rem 5.25rem; display: flex; flex-direction: column; gap: clamp(1.25rem, 3.5vh, 2rem); }
   .top { display: flex; gap: 2rem; align-items: start; justify-content: space-between; }
   .top p { max-width: 62ch; margin-top: .5rem; }
   .top button { flex: none; }
@@ -115,7 +115,7 @@
   .facts span { display: block; }
   /* On a short window Overview scrolls, rather than squeezing the problems out of sight. */
   #overview { overflow-y: auto; }
-  .recent { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 13rem; }
+  .recent { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 12rem; }
   .recent header { padding: 1.4rem 1.75rem .6rem; display: flex; justify-content: space-between; gap: 1rem; }
   a { color: var(--pick); text-underline-offset: .22em; }
 
@@ -143,7 +143,54 @@
   .with-button button { flex: none; }
   .secret { background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1rem; overflow-wrap: anywhere; }
 
-  #toast { position: fixed; right: 1.5rem; bottom: 1.5rem; padding: .8rem 1.2rem; border-radius: 10px; background: var(--ink); color: var(--on); font-weight: 500; }
+  /* Help: a button in the corner, and a panel that stays open while the page is used. */
+  .help-button { position: fixed; right: 1.5rem; bottom: 1.25rem; display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .3rem 1.1rem .3rem .45rem; border-radius: 99px; box-shadow: 0 6px 24px #0003; }
+  .help-button .face { width: 1.9rem; height: 1.9rem; background: var(--pick); color: var(--on); font-weight: 700; }
+  .help-button[aria-expanded="true"] { visibility: hidden; }
+  #help { position: fixed; z-index: 4; right: 1.5rem; bottom: 1.25rem; width: 23rem; height: min(44rem, calc(100dvh - 9rem)); display: flex; flex-direction: column; box-shadow: 0 16px 56px #0005; }
+  #help header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .35rem 1rem; padding: 1.1rem 1.1rem 1rem 1.5rem; border-bottom: 1px solid var(--line); }
+  #help header .link { justify-self: start; }
+  #help h2 { grid-column: 1 / -1; font-size: 1.25rem; outline: none; }
+  .round { grid-column: 2; width: 2.25rem; min-height: 2.25rem; padding: 0; display: grid; place-items: center; border-color: transparent; border-radius: 50%; }
+  .round svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+  .help-body { flex: 1; min-height: 0; overflow-y: auto; padding: 1.35rem 1.5rem 1.75rem; }
+  .help-body article { display: grid; gap: .8rem; }
+  .help-body h3 { margin: .9rem 0 0; font-size: 1rem; }
+  .help-body ol, .help-body ul { margin: 0; padding-left: 1.25rem; display: grid; gap: .6rem; }
+  .help-body b { font-weight: 600; }
+  .help-body dl { margin: 0; display: grid; gap: .3rem; }
+  .help-body dt { font-weight: 600; }
+  .help-body dt:not(:first-child) { margin-top: .7rem; }
+  .help-body dt code { font-weight: 500; }
+  [data-topic="problems"] dt code { display: block; margin: .1rem 0 .15rem; }
+  .help-body dd { margin: 0; color: var(--soft); }
+  .help-body pre { margin: 0; padding: .9rem 1rem; overflow-x: auto; background: var(--well); border: 1px solid var(--line); border-radius: 8px; line-height: 1.6; }
+  .help-body .steps { list-style: none; padding: 0; gap: 0; counter-reset: step; }
+  .steps li { counter-increment: step; position: relative; padding: 0 0 1.35rem 2.75rem; }
+  .steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 1.75rem; height: 1.75rem; display: grid; place-items: center; border-radius: 50%; background: var(--well); border: 1px solid var(--field); font-size: .875rem; font-weight: 600; }
+  .steps li:not(:last-child)::after { content: ""; position: absolute; left: .85rem; top: 2.1rem; bottom: .35rem; border-left: 1px solid var(--field); }
+  .steps li:last-child { padding-bottom: 0; }
+  .steps b { display: block; line-height: 1.75rem; }
+  .live { display: block; margin-top: .35rem; font-weight: 600; }
+  #help-topics { display: grid; gap: .5rem; }
+  #help-topics button { display: grid; gap: .15rem; padding: .85rem 1rem; text-align: left; border-color: var(--line); }
+  #help-topics .soft { font-weight: 400; }
+  #help footer { padding: .9rem 1.5rem; border-top: 1px solid var(--line); }
+  /* With enough room, the page moves over so the panel covers nothing. In a smaller window it
+     lies on top, but stays below the button at the top of each tab. */
+  @media (min-width: 72rem) {
+    #help { height: min(44rem, calc(100dvh - 2.5rem)); }
+    body:has(#help:not([hidden])) main { padding-right: 24.5rem; }
+  }
+  main { container: page / inline-size; }
+  @container page (max-width: 50rem) {
+    .view { padding-inline: 1.5rem; }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    th, td { padding-inline: 1rem; }
+    .buttons { gap: .5rem; }
+  }
+
+  #toast { position: fixed; left: calc(50% + 132px); translate: -50%; bottom: 1.5rem; padding: .8rem 1.2rem; border-radius: 10px; background: var(--ink); color: var(--on); font-weight: 500; }
 
   @media (max-width: 47rem) {
     body { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -173,7 +220,12 @@
     dialog { padding: 1.5rem; }
     dialog > form > .actions { padding-bottom: 1.5rem; }
     .pickers { grid-template-columns: minmax(0, 1fr); }
-    #toast { left: 1rem; right: 1rem; bottom: 5rem; }
+    #toast { left: 1rem; right: 1rem; translate: none; bottom: 5rem; }
+    .help-button, .help-button:hover { position: static; min-height: 0; padding: 5px; border: 0; background: none; box-shadow: none; }
+    .help-button .face { width: 34px; height: 34px; background: #ffffff1c; color: #fff; }
+    .help-button > span:last-child { display: none; }
+    #help { position: static; grid-area: 2 / 1 / 3 / 3; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+    #help header, .help-body, #help footer { padding-inline: 1.25rem; }
   }
 </style>
 </head>
@@ -191,6 +243,7 @@
   <div class="side-end">
     <button type="button" class="update" id="update" data-open="update-dialog" hidden></button>
     <button type="button" class="version" data-open="update-dialog" title="Check for updates">Version <span data-version></span></button>
+    <button type="button" class="help-button" id="help-button" aria-expanded="false" aria-controls="help"><span class="face" aria-hidden="true">?</span><span>Help</span></button>
     <details class="me bell">
       <summary aria-label="Activity"><span class="face"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a4 4 0 0 0-4 4c0 3.500-1.500 5-1.500 5h11S12 9.500 12 6a4 4 0 0 0-4-4zM6.500 13.500a1.600 1.600 0 0 0 3 0"/></svg></span><span>Activity</span></summary>
       <div class="menu" id="activity"></div>
@@ -269,6 +322,126 @@
     <div class="card panel" id="events-table"></div>
   </section>
 </main>
+
+<section id="help" class="card" role="dialog" aria-labelledby="help-title" hidden>
+  <header>
+    <button type="button" class="link" id="help-all">All topics</button>
+    <button type="button" class="round" id="help-close" aria-label="Close help"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    <h2 id="help-title" tabindex="-1">Help</h2>
+  </header>
+  <div class="help-body" id="help-body">
+    <div id="help-topics" hidden></div>
+
+    <article data-topic="overview" data-title="How it works" data-about="What happens to a call, step by step" data-guide="what-it-does">
+      <p>OSapi stands between the internet and your server at home. It decides which calls get through.</p>
+      <h3>What happens to a call</h3>
+      <ol class="steps">
+        <li><b>Someone calls your API.</b> The call goes to <code data-live="address"></code> at Cloudflare, not straight to your home.</li>
+        <li><b>OSapi checks it.</b> Is the path on your <a href="#routes">Routes</a> tab? Can this website and this caller use it? If not, it stops here and your server never sees it. <span class="live" data-live="routes"></span></li>
+        <li><b>Your tunnel carries it home.</b> A tunnel is a private line between Cloudflare and your server, so you don't have to open any ports. <span class="live" data-live="home"></span></li>
+        <li><b>Your API answers.</b> The answer goes back the same way. OSapi doesn't keep a copy.</li>
+      </ol>
+      <h3>When your server is off</h3>
+      <p>Your page still opens, because it's at Cloudflare. Calls to your API fail until the server is back.</p>
+      <h3>On the Overview tab</h3>
+      <p>OSapi calls your server when you open the manager, and every minute after that. The boxes count what you've set up. Select one to go there.</p>
+    </article>
+
+    <article data-topic="services" data-title="Services and keys" data-about="Let a bot, script or other program in" data-guide="services">
+      <p>A service is a program that calls your API, such as a bot or a backup script. Each one gets its own key, which works like a password.</p>
+      <h3>Add one</h3>
+      <ol>
+        <li>Select <b>Add service</b> and give it a name.</li>
+        <li>Choose the routes it can use.</li>
+        <li>Copy the key. It's only shown once.</li>
+        <li>Have the program send it with every call:</li>
+      </ol>
+      <pre><code>curl -H "X-OSapi-Key: YOUR-KEY" \
+  <span data-live="origin"></span>/api/...</code></pre>
+      <h3>Good to know</h3>
+      <ul>
+        <li><b>Lost a key?</b> Revoke it and add the service again.</li>
+        <li><b>Did a key leak?</b> Revoke it. It stops working right away, and your other services keep working.</li>
+        <li><b>Never put a key in a web page</b> or an app you give to people. Anyone can read it there.</li>
+      </ul>
+    </article>
+
+    <article data-topic="ips" data-title="Allowed IPs" data-about="Let a place in without a key" data-guide="ips">
+      <p>An IP is the address a call comes from, such as your office. An allowed one can call routes set to <b>Allowed IP or key</b> without a key.</p>
+      <h3>Good to know</h3>
+      <ul>
+        <li><b>It lets in everyone there.</b> A whole house or office often shares one IP.</li>
+        <li><b>IPs change,</b> mostly at home and on phones. If someone suddenly can't get in, check this first.</li>
+        <li><b>Key only routes still need a key.</b></li>
+        <li><b>It can end by itself.</b> Choose for how long when you add it.</li>
+      </ul>
+      <p>To let in a program, use a <a href="#services">service</a> with a key instead.</p>
+    </article>
+
+    <article data-topic="domains" data-title="Allowed domains" data-about="Let pages on other websites call your API" data-guide="domains">
+      <p>This is only about web pages. A browser doesn't let a page on one website use an API on another, unless the API allows it.</p>
+      <h3>What the list does</h3>
+      <ul>
+        <li><b>Empty:</b> your own API decides which websites can call it.</li>
+        <li><b>One or more:</b> pages on those websites can call it. Pages on every other website are refused.</li>
+      </ul>
+      <p>Your own page, on the same address as your API, always works.</p>
+      <h3>It isn't a lock</h3>
+      <p>Browsers follow this list, but a program can pretend to be any website. So a domain never opens a private route. Use a <a href="#services">key</a> for that.</p>
+    </article>
+
+    <article data-topic="routes" data-title="Routes" data-about="Choose what can reach your server" data-guide="routes">
+      <p>A route is a path that calls can use, such as <code>/api/posts</code>. If a path isn't on this list, nothing gets through to it.</p>
+      <h3>Who can call it</h3>
+      <dl>
+        <dt>Allowed IP or key</dt><dd>A <a href="#services">service</a> with its key, or an <a href="#ips">allowed IP</a>. Either one is enough.</dd>
+        <dt>Key only</dt><dd>Always a service with its key.</dd>
+        <dt>Anyone</dt><dd>Everyone on the internet. Your API has to check who may do what.</dd>
+      </dl>
+      <p>For the first two, turn off <b>Any</b> to pick exactly which services and IPs get in.</p>
+      <h3>Paths</h3>
+      <dl>
+        <dt><code>/api/posts</code></dt><dd>Only that path</dd>
+        <dt><code>/api/posts/:id</code></dt><dd>One more part, such as <code>/api/posts/7</code></dd>
+        <dt><code>/api/files/*</code></dt><dd>Everything under it</dd>
+      </dl>
+      <h3>Methods</h3>
+      <p><code>GET</code> reads, <code>POST</code> adds, <code>PUT</code> and <code>PATCH</code> change, and <code>DELETE</code> removes. Only turn on the ones your API needs.</p>
+      <h3>Look at a route</h3>
+      <p>Select its path to open it. For a private route, the link works for 10 minutes, for that path only, and can't change anything. Anyone you send it to can open it until then.</p>
+    </article>
+
+    <article data-topic="problems" data-title="Problems" data-about="What each problem means, and how to fix it" data-guide="troubleshooting">
+      <p>These are calls that didn't get through. Under each one is the error the caller gets.</p>
+      <dl>
+        <dt>Blocked <code>access_denied</code></dt><dd>No key, a wrong key, or an IP that isn't allowed. Strangers trying things is normal, and this means they were stopped. If it's yours, edit the <a href="#routes">route</a> and check who you picked.</dd>
+        <dt>Website not allowed <code>domain_not_allowed</code></dt><dd>A page on another website tried to call your API. If it's yours, add it to <a href="#domains">Domains</a>.</dd>
+        <dt>Home offline <code>home_offline</code></dt><dd>Your server didn't answer. Check that the server, your API and the tunnel are running.</dd>
+        <dt>Home rejected the token <code>home_auth_failed</code></dt><dd>Your tunnel's lock refused OSapi. Check the service token and its policy in Cloudflare.</dd>
+      </dl>
+      <h3>Not listed here</h3>
+      <dl>
+        <dt><code>not_found</code></dt><dd>The path isn't on your Routes tab.</dd>
+        <dt><code>method_not_allowed</code></dt><dd>The route is there, but doesn't accept that method, such as <code>POST</code>.</dd>
+      </dl>
+    </article>
+
+    <article data-topic="words" data-title="Words used here" data-about="API, tunnel, key and more, in plain words" data-guide="what-it-does">
+      <dl>
+        <dt>API</dt><dd>The part of your server that programs and pages talk to.</dd>
+        <dt>Home server</dt><dd>The computer your API runs on.</dd>
+        <dt>Tunnel</dt><dd>A private line between Cloudflare and your home server.</dd>
+        <dt>Route</dt><dd>A path that calls can use, with rules for who can.</dd>
+        <dt>Private route</dt><dd>A route that isn't open to anyone. Callers need a key or an allowed IP.</dd>
+        <dt>Service</dt><dd>A program that calls your API.</dd>
+        <dt>Key</dt><dd>The password a service sends with every call.</dd>
+        <dt>IP</dt><dd>The internet address a call comes from.</dd>
+        <dt>Domain</dt><dd>The name of a website, such as <code>example.com</code>.</dd>
+      </dl>
+    </article>
+  </div>
+  <footer><a id="help-guide" target="_blank" rel="noopener">Read more in the full guide</a></footer>
+</section>
 
 <dialog id="key-dialog" aria-labelledby="key-title">
   <form>
@@ -660,6 +833,10 @@
     };
     const recent = keys.filter((k) => k.last_used_at && Date.now() / 1000 - k.last_used_at < 7 * 86400).length;
     const open = routes.filter((r) => r.access === "public").length;
+    const origin = state.address ?? "https://api.example.com";
+    live("origin", origin);
+    live("address", origin.replace("https://", ""));
+    live("routes", `You have ${routes.length} ${routes.length === 1 ? "route" : "routes"}${open ? `, and ${open} ${open === 1 ? "is" : "are"} open to anyone` : ""}.`, open ? "warn" : "good");
     fact("services", keys.length, keys.length ? `${recent || "None"} used this week` : "No keys yet");
     fact("ips", activeIps, activeIps ? "No key needed" : "None yet");
     fact("domains", domains.length, domains.length ? "Others are refused" : "Your API decides");
@@ -719,6 +896,7 @@
     $("home-alert").hidden = ok;
     $("home-alert").textContent = title === HOME.home_offline ? "Offline" : "Problem";
     $("home-detail").textContent = detail;
+    live("home", title + ".", ok ? "good" : "bad");
   }
 
   function show(moveFocus) {
@@ -731,6 +909,45 @@
     const heading = $(name).querySelector("h1");
     document.title = heading.textContent + " - OSapi";
     if (moveFocus) heading.focus({ preventScroll: true });
+    if (!$("help").hidden) showTopic(name);
+  }
+
+  const GUIDE = "https://github.com/Chupp-Development-Works/OSapi-api-gateway#";
+  const topics = [...document.querySelectorAll("#help [data-topic]")];
+  // Without a name, it lists every topic.
+  function showTopic(name) {
+    const topic = topics.find((t) => t.dataset.topic === name);
+    for (const t of topics) t.hidden = t !== topic;
+    $("help-topics").hidden = Boolean(topic);
+    $("help-all").hidden = !topic;
+    $("help-title").textContent = topic ? topic.dataset.title : "Help";
+    $("help-guide").href = GUIDE + (topic?.dataset.guide ?? "contents");
+    $("help-body").scrollTop = 0;
+  }
+  function openHelp(open) {
+    $("help").hidden = !open;
+    $("help-button").setAttribute("aria-expanded", String(open));
+    if (open) showTopic(VIEWS.find((id) => !$(id).hidden));
+    $(open ? "help-title" : "help-button").focus({ preventScroll: true });
+  }
+  $("help-topics").append(...topics.map((t) => {
+    const button = el("button", el("span", t.dataset.title), { type: "button" });
+    button.append(el("span", t.dataset.about, { className: "soft" }));
+    button.addEventListener("click", () => { showTopic(t.dataset.topic); $("help-title").focus({ preventScroll: true }); });
+    return button;
+  }));
+  $("help-button").addEventListener("click", () => openHelp($("help").hidden));
+  $("help-close").addEventListener("click", () => openHelp(false));
+  $("help-all").addEventListener("click", () => { showTopic(""); $("help-title").focus({ preventScroll: true }); });
+  // On a phone the panel covers the page, so going to a tab closes it.
+  addEventListener("click", (event) => {
+    if (!$("help").hidden && event.target.closest("a[href^='#']") && matchMedia("(max-width: 47rem)").matches) openHelp(false);
+  });
+  function live(name, text, className = "") {
+    for (const node of document.querySelectorAll(`[data-live="${name}"]`)) {
+      node.textContent = text;
+      if (node.classList.contains("live")) node.className = "live " + className;
+    }
   }
 
   function onSubmit(dialog, send) {
@@ -795,7 +1012,8 @@
   addEventListener("click", (event) => closeMenus(event.target.closest(".me")));
   addEventListener("keydown", (event) => {
     const open = menus.find((menu) => menu.open);
-    if (event.key !== "Escape" || !open) return;
+    if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (!open) return $("help").hidden || openHelp(false);
     closeMenus();
     open.querySelector("summary").focus();
   });
