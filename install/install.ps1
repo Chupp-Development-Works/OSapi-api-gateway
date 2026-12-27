@@ -8,11 +8,11 @@ function Install-OSapi {
     $dir = Join-Path (Get-Location) 'OSapi'
 
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-        throw 'Node.js is missing. Install it from https://nodejs.org and run this again.'
+        throw 'Node.js is missing. Install it from https://nodejs.org, then open a new PowerShell window and run this again.'
     }
     $version = [version]((node -v).TrimStart('v'))
     if ($version -lt [version]'22.19.0') {
-        throw "Node.js 22.19 or newer is needed, and you have $version. Get it from https://nodejs.org"
+        throw "Node.js 22.19 or newer is needed, and you have $version. Update it from https://nodejs.org, then open a new PowerShell window and run this again."
     }
     if (Test-Path $dir) { throw "$dir already exists. Move it away and run this again." }
 

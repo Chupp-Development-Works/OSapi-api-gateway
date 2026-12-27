@@ -26,8 +26,9 @@ without the button.
 
 ### The gateway, on your computer
 
-Needs [Node.js](https://nodejs.org) 22.19 or newer. Every option creates an `OSapi` folder
-and changes nothing outside it.
+Needs [Node.js](https://nodejs.org) 22.19 or newer. Debian and Ubuntu include an older one,
+so there the Linux installer offers to install Node.js 24 for you. Apart from that, every
+option only creates an `OSapi` folder.
 
 **Linux and macOS**
 

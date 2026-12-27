@@ -16,11 +16,14 @@ main() {
   [ "$(id -u)" = 0 ] || fail "run this as root"
   command -v apt-get >/dev/null || fail "this needs Debian"
 
+  local had_nginx=
+  ! command -v nginx >/dev/null || had_nginx=yes
   apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl nginx php-fpm php-sqlite3
 
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  # Removes only the files this script made, by name.
+  trap 'rm -f "$tmp/index.php" "$tmp/site.conf"; rmdir "$tmp"' EXIT
   curl -fsSL "$RAW/demo/home-api/index.php" -o "$tmp/index.php"
   curl -fsSL "$RAW/demo/nginx/osapi-home.conf" -o "$tmp/site.conf"
 
@@ -33,6 +36,8 @@ main() {
   install -m 644 "$tmp/index.php" /opt/osapi-home/index.php
   install -m 644 "$tmp/site.conf" "$SITE"
   ln -sfn "$SITE" /etc/nginx/sites-enabled/osapi-home
+  # The sample site opens port 80 for nothing, and stops nginx from starting without IPv6.
+  [ -n "$had_nginx" ] || rm -f /etc/nginx/sites-enabled/default
   nginx -t
   systemctl reload-or-restart nginx
 
