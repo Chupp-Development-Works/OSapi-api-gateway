@@ -6,25 +6,21 @@ export interface Env {
   ASSETS?: { fetch(request: Request): Promise<Response> };
   /** Your private network, through your Cloudflare Tunnel. */
   HOME_NETWORK?: { fetch(url: URL, init: RequestInit): Promise<Response> };
-  /** The other way in, without HOME_NETWORK: a tunnel that has its own address. */
-  HOME_ORIGIN?: string;
-  ACCESS_CLIENT_ID?: string;
-  ACCESS_CLIENT_SECRET?: string;
-  /** Shared with OSapi Home. Only needed for backends. */
-  HOME_SECRET?: string;
   MANAGE_HOST?: string;
   MANAGE_TEAM?: string;
   MANAGE_AUD?: string;
 }
 
-export type HomeProblem = "home_offline" | "home_auth_failed" | "home_part_missing" | "home_secret_wrong" | "backend_offline";
+export type HomeProblem = "home_offline" | "home_part_missing" | "home_secret_wrong" | "home_not_allowed" | "backend_offline";
 
 export interface ProxyResult {
   response: Response;
   problem?: HomeProblem;
+  /** Why the container could not be reached, for the manager. Callers never see it. */
+  reason?: string;
 }
 
-/** Where the container is, as entered in the manager. Used in place of HOME_ORIGIN and HOME_SECRET. */
+/** Where the container is, as entered in the manager. */
 export interface Container {
   /** Such as "http://192.168.1.20:8080". */
   address: string;
@@ -43,7 +39,7 @@ const HOP_BY_HOP = [
 const OFFLINE_STATUSES = new Set([502, 504, 520, 521, 522, 523, 524, 530]);
 
 /** What OSapi Home says went wrong. */
-const HOME_ERRORS: Record<string, HomeProblem | undefined> = { secret: "home_secret_wrong", backend_offline: "backend_offline" };
+const HOME_ERRORS: Record<string, HomeProblem | undefined> = { secret: "home_secret_wrong", address: "home_not_allowed", backend_offline: "backend_offline" };
 
 const CLOUDFLARE_COOKIE = /^\s*(?:cf_|__cf)/i;
 
@@ -52,21 +48,19 @@ export async function proxyToHome(
   env: Env,
   timeoutMs: number,
   caller: string,
-  to?: Backend | typeof HOME_CHECK,
   container?: Container,
+  to?: Backend | typeof HOME_CHECK,
 ): Promise<ProxyResult> {
-  const origin = container ? new URL(container.address) : parseOrigin(env);
-  if (!origin) return { response: gatewayError(500, "gateway_misconfigured") };
-  // This machine itself is only used in local development.
-  const network = container && !isThisMachine(origin) ? env.HOME_NETWORK : undefined;
-  if (container && !network && !isThisMachine(origin)) {
-    console.error("HOME_NETWORK is missing, so the container can't be reached");
+  if (!container) {
+    console.error("No container is connected yet");
     return { response: gatewayError(500, "gateway_misconfigured") };
   }
-  const secret = homeSecret(env, container);
-  if (to && !secret) {
-    console.error("There is no secret for OSapi Home, so calls can't be sent to a backend");
-    return { response: gatewayError(500, "gateway_misconfigured") };
+  const origin = new URL(container.address);
+  // This machine itself is only used in local development.
+  const network = origin.hostname === "127.0.0.1" ? { fetch: (url: URL, init: RequestInit) => fetch(url, init) } : env.HOME_NETWORK;
+  if (!network) {
+    console.error("HOME_NETWORK is missing, so the container can't be reached");
+    return { response: gatewayError(500, "gateway_misconfigured"), reason: "no_permission" };
   }
 
   const incoming = new URL(request.url);
@@ -76,19 +70,11 @@ export async function proxyToHome(
   target.pathname = incoming.pathname;
   target.search = withoutToken(incoming.search);
 
-  const sent = requestHeaders(request, incoming, env, caller);
-  if (container) {
-    // These open a tunnel that has an address. This way there is none.
-    sent.delete("cf-access-client-id");
-    sent.delete("cf-access-client-secret");
-  }
-  // The secret only goes along when it's needed. Without a backend, the tunnel may lead
-  // straight to someone's API.
-  if (to && secret) {
-    sent.set("x-osapi-secret", secret);
-    if (to === HOME_CHECK) sent.set("x-osapi-check", "home");
-    else sent.set("x-osapi-backend", to.address);
-  }
+  // The container only answers calls that have the secret.
+  const sent = requestHeaders(request, incoming, caller);
+  sent.set("x-osapi-secret", container.secret);
+  if (to === HOME_CHECK) sent.set("x-osapi-check", "home");
+  else if (to) sent.set("x-osapi-backend", to.address);
 
   // Cleared once headers arrive, so long downloads are not cut off.
   const abort = new AbortController();
@@ -105,10 +91,12 @@ export async function proxyToHome(
       cache: "no-store",
       signal: abort.signal,
     } as RequestInit;
-    response = await (network ? network.fetch(target, init) : fetch(target, init));
+    response = await network.fetch(target, init);
   } catch (error) {
     console.error("home unreachable", String(error));
-    return homeOffline();
+    // Cloudflare names the cause, as in "ProxyError: connection_refused".
+    const reason = abort.signal.aborted ? "timeout" : /ProxyError: ([a-z_]+)/.exec(String(error))?.[1];
+    return homeOffline(reason ?? "unknown");
   } finally {
     clearTimeout(timer);
   }
@@ -119,14 +107,13 @@ export async function proxyToHome(
   if (!throughHome && OFFLINE_STATUSES.has(response.status)) {
     console.error("home unreachable, status", response.status);
     await response.body?.cancel();
-    return homeOffline();
+    return homeOffline(`status_${response.status}`);
   }
 
   const headers = new Headers(response.headers);
   for (const name of [...HOP_BY_HOP, "cf-access-jwt-assertion", "x-osapi-home", "x-osapi-error"]) headers.delete(name);
 
-  // Access can answer a service token with a CF_Authorization cookie. Passing it
-  // on would hand every visitor a key to the tunnel hostname.
+  // Those names belong to Cloudflare. One of them is the login of the manager.
   headers.delete("set-cookie");
   for (const cookie of response.headers.getSetCookie()) {
     if (!CLOUDFLARE_COOKIE.test(cookie)) headers.append("set-cookie", cookie);
@@ -136,18 +123,13 @@ export async function proxyToHome(
   const location = response.headers.get("location");
   if (location) {
     const goes = URL.canParse(location, target) ? new URL(location, target) : null;
-    if (goes?.hostname.endsWith(".cloudflareaccess.com")) {
-      console.error("Access sent a login redirect: check the service token and Service Auth policy");
-      await response.body?.cancel();
-      return { response: gatewayError(502, "home_auth_failed"), problem: "home_auth_failed" };
-    }
     // Keep visitors on the gateway instead of sending them to the tunnel or the backend.
     if (goes && (goes.host === target.host || goes.origin === backend?.address)) {
       headers.set("location", incoming.origin + goes.pathname + goes.search + goes.hash);
     }
   }
 
-  const problem = throughHome ? HOME_ERRORS[response.headers.get("x-osapi-error") ?? ""] : to && "home_part_missing";
+  const problem = throughHome ? HOME_ERRORS[response.headers.get("x-osapi-error") ?? ""] : "home_part_missing";
   if (problem) {
     console.error("home could not pass the call on:", problem);
     await response.body?.cancel();
@@ -165,30 +147,7 @@ export async function proxyToHome(
   };
 }
 
-const isThisMachine = ({ hostname }: URL) => hostname === "localhost" || hostname === "127.0.0.1";
-
-export const homeSecret = (env: Env, container?: Container) => container?.secret ?? env.HOME_SECRET?.trim();
-
-function parseOrigin(env: Env): URL | null {
-  if (!env.HOME_ORIGIN || !URL.canParse(env.HOME_ORIGIN)) {
-    console.error("HOME_ORIGIN is missing or not a URL");
-    return null;
-  }
-  const origin = new URL(env.HOME_ORIGIN);
-  if (isThisMachine(origin)) return origin;
-  if (origin.protocol !== "https:") {
-    console.error("HOME_ORIGIN must use https");
-    return null;
-  }
-  // Fail closed: working without a token would mean the tunnel is open to everyone.
-  if (!env.ACCESS_CLIENT_ID || !env.ACCESS_CLIENT_SECRET) {
-    console.error("ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET are not set");
-    return null;
-  }
-  return origin;
-}
-
-function requestHeaders(request: Request, incoming: URL, env: Env, caller: string): Headers {
+function requestHeaders(request: Request, incoming: URL, caller: string): Headers {
   const headers = new Headers(request.headers);
   for (const name of [...headers.keys()]) {
     // Visitors must not be able to forge anything home trusts.
@@ -207,16 +166,11 @@ function requestHeaders(request: Request, incoming: URL, env: Env, caller: strin
   headers.set("x-osapi-client", caller);
   headers.set("x-forwarded-host", incoming.host);
   headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
-
-  if (env.ACCESS_CLIENT_ID && env.ACCESS_CLIENT_SECRET) {
-    headers.set("cf-access-client-id", env.ACCESS_CLIENT_ID);
-    headers.set("cf-access-client-secret", env.ACCESS_CLIENT_SECRET);
-  }
   return headers;
 }
 
-function homeOffline(): ProxyResult {
-  return { response: gatewayError(503, "home_offline", { "retry-after": "30" }), problem: "home_offline" };
+function homeOffline(reason: string): ProxyResult {
+  return { reason, response: gatewayError(503, "home_offline", { "retry-after": "30" }), problem: "home_offline" };
 }
 
 export function gatewayError(status: number, error: string, headers: Record<string, string> = {}): Response {

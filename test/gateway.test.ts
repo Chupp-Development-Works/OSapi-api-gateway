@@ -6,6 +6,8 @@ import { defineConfig } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
 import { HOME_CHECK, proxyToHome } from "../src/proxy.ts";
 import { matchRoute } from "../src/router.ts";
+import { saveContainer } from "../src/routes.ts";
+import { withTables } from "../src/schema.ts";
 import { testDb } from "./d1.ts";
 
 const handle = (req: Request, env: never, config: typeof cfg) => handleGateway(req, env, config, () => {});
@@ -22,13 +24,24 @@ const cfg = defineConfig({
 
 let reply: (req: IncomingMessage, res: ServerResponse) => void;
 let seen: IncomingMessage | undefined;
-const home = createServer((req, res) => { seen = req; reply(req, res); });
-let env: { HOME_ORIGIN: string; ACCESS_CLIENT_ID: string; ACCESS_CLIENT_SECRET: string };
+// Every answer that comes through the container is marked.
+const home = createServer((req, res) => { seen = req; if (marked) res.setHeader("x-osapi-home", "1"); reply(req, res); });
+let marked = true;
+let container: { address: string; secret: string };
+let env: { DB: ReturnType<typeof testDb> };
+/** An OSapi that is connected to a container at that address. */
+async function connectedTo(address: string) {
+  const DB = testDb();
+  await withTables(DB as never);
+  await saveContainer(DB as never, { address, secret: "s3cret" });
+  return { DB };
+}
 
 before(async () => {
   await new Promise<void>((done) => home.listen(0, "127.0.0.1", done));
   const { port } = home.address() as AddressInfo;
-  env = { HOME_ORIGIN: `http://127.0.0.1:${port}`, ACCESS_CLIENT_ID: "id", ACCESS_CLIENT_SECRET: "secret", DB: testDb() } as never;
+  container = { address: `http://127.0.0.1:${port}`, secret: "s3cret" };
+  env = await connectedTo(container.address);
 });
 after(() => { home.closeAllConnections(); home.close(); });
 
@@ -77,8 +90,8 @@ test("forwards body and query, replaces forged headers", async () => {
   assert.equal(body, "hello");
   assert.equal(seen!.url, "/api/posts?a=1");
   const h = seen!.headers;
-  assert.equal(h["cf-access-client-id"], "id");
-  assert.equal(h["cf-access-client-secret"], "secret");
+  assert.equal(h["cf-access-client-id"], undefined);
+  assert.equal(h["x-osapi-secret"], "s3cret");
   assert.equal(h["cf-access-jwt-assertion"], undefined);
   assert.equal(h["x-forwarded-user"], undefined);
   assert.equal(h["x-real-ip"], undefined);
@@ -97,13 +110,10 @@ test("drops the Access cookie, keeps the app's cookies", async () => {
   assert.deepEqual((await call("/api/posts")).headers.getSetCookie(), ["sid=1; Path=/", "t=2"]);
 });
 
-test("redirects: own host rewritten, Access login reported, others kept", async () => {
+test("redirects: own host rewritten, others kept", async () => {
   const go = async (location: string) => { reply = (_q, res) => res.writeHead(302, { location }).end(); return call("/api/posts"); };
-  assert.equal((await go(`${env.HOME_ORIGIN}/api/posts/1?x=2`)).headers.get("location"), "https://site.test/api/posts/1?x=2");
+  assert.equal((await go(`${container.address}/api/posts/1?x=2`)).headers.get("location"), "https://site.test/api/posts/1?x=2");
   assert.equal((await go("https://other.test/")).headers.get("location"), "https://other.test/");
-  const denied = await go("https://team.cloudflareaccess.com/cdn-cgi/access/login");
-  assert.equal(denied.status, 502);
-  assert.deepEqual(await denied.json(), { error: "home_auth_failed" });
 });
 
 test("home down, tunnel down and slow home all report home_offline", async () => {
@@ -111,11 +121,13 @@ test("home down, tunnel down and slow home all report home_offline", async () =>
     assert.equal(res.status, 503);
     assert.deepEqual(await res.json(), { error: "home_offline" });
   };
+  marked = false;
   reply = (_req, res) => res.writeHead(530).end("error 1033");
   await offline(await call("/api/posts"));
+  marked = true;
   reply = () => {};
   await offline(await call("/api/posts"));
-  await offline(await handle(new Request("https://site.test/api/posts"), { ...env, HOME_ORIGIN: "http://127.0.0.1:1" } as never, cfg));
+  await offline(await handle(new Request("https://site.test/api/posts"), await connectedTo("http://127.0.0.1:1") as never, cfg));
 });
 
 test("app errors pass through, and slow bodies outlive the timeout", async () => {
@@ -125,20 +137,31 @@ test("app errors pass through, and slow bodies outlive the timeout", async () =>
   assert.equal(await (await call("/api/posts")).text(), "ab");
 });
 
-test("refuses to run against a remote home without https or a token", async () => {
-  const run = (e: object) => handle(new Request("https://site.test/api/posts"), { DB: testDb(), ...e } as never, cfg);
-  assert.equal((await run({ HOME_ORIGIN: "https://home.test" })).status, 500);
-  assert.equal((await run({ ...env, HOME_ORIGIN: "http://home.test" })).status, 500);
-  assert.equal((await run({})).status, 500);
-  assert.equal((await run({ ...env, HOME_ORIGIN: "" })).status, 500);
-  assert.equal((await run({ ...env, HOME_ORIGIN: "later" })).status, 500);
+test("without a container, or a way to reach it, nothing is sent", async () => {
+  const run = (e: object) => handle(new Request("https://site.test/api/posts"), e as never, cfg);
+  assert.equal((await run({ DB: testDb() })).status, 500);
+  assert.equal((await run(await connectedTo("http://192.168.1.20:8080"))).status, 500);
+});
+
+test("the manager is told why the container can't be reached, and callers aren't", async () => {
+  const ask = async (error: unknown) => {
+    const HOME_NETWORK = { fetch: async () => { throw error; } };
+    const { response, reason } = await proxyToHome(new Request("https://site.test/"), { HOME_NETWORK } as never, 300, "manager", { address: "http://192.168.1.20:8080", secret: "s" }, HOME_CHECK);
+    assert.deepEqual(await response.json(), { error: "home_offline" });
+    return reason;
+  };
+  assert.equal(await ask(new Error("ProxyError: connection_refused")), "connection_refused");
+  assert.equal(await ask(new Error("Error: ProxyError: destination_ip_unroutable (x)")), "destination_ip_unroutable");
+  assert.equal(await ask(new Error("internal error")), "unknown");
 });
 
 test("OSapi Home: its own trouble is told apart from a backend's answer", async () => {
   const backend = { id: "1", name: "Casino", address: "http://192.168.1.50:3000" };
   const ask = async (status: number, headers: Record<string, string> = {}, to: typeof backend | typeof HOME_CHECK | null = backend) => {
+    marked = false;
     reply = (_req, res) => res.writeHead(status, headers).end("body");
-    const { response, problem } = await proxyToHome(new Request("https://site.test/casino/x?osapi_token=t&a=1"), { ...env, HOME_SECRET: "s" } as never, 300, "public", to ?? undefined);
+    const { response, problem } = await proxyToHome(new Request("https://site.test/casino/x?osapi_token=t&a=1"), env as never, 300, "public", container, to ?? undefined);
+    marked = true;
     return { status: response.status, problem, text: await response.text(), headers: response.headers };
   };
   const home = { "x-osapi-home": "1" };
@@ -153,10 +176,12 @@ test("OSapi Home: its own trouble is told apart from a backend's answer", async 
   assert.deepEqual([down.status, down.problem, down.text], [503, "backend_offline", '{"error":"backend_offline"}']);
   assert.equal((await ask(403, { ...home, "x-osapi-error": "secret" })).problem, "home_secret_wrong");
   assert.equal((await ask(200)).problem, "home_part_missing");
-  assert.equal((await ask(301, { location: `${env.HOME_ORIGIN}/casino/x` })).problem, "home_part_missing");
-  assert.equal((await ask(302, { location: "https://team.cloudflareaccess.com/x" })).problem, "home_auth_failed");
+  assert.equal((await ask(301, { location: `${container.address}/casino/x` })).problem, "home_part_missing");
+  assert.equal((await ask(403, { ...home, "x-osapi-error": "address" })).problem, "home_not_allowed");
+  assert.equal((await ask(302, { ...home, location: "https://team.cloudflareaccess.com/x" })).problem, undefined, "a backend may have its own login");
   assert.equal((await ask(302, { ...home, location: "http://192.168.1.50:3000/login" })).headers.get("location"), "https://site.test/login");
-  assert.equal((await ask(200, {}, null)).problem, undefined, "without a backend, any API will do");
+  assert.equal((await ask(200, {}, null)).problem, "home_part_missing", "also without a backend");
+  assert.equal(seen!.headers["x-osapi-secret"], "s3cret");
 
   assert.equal((await ask(200, home, HOME_CHECK)).problem, undefined);
   assert.equal(seen!.headers["x-osapi-check"], "home");
