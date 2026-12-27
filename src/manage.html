@@ -506,14 +506,13 @@ __DOCS__
   const $ = (id) => document.getElementById(id);
   const PROBLEMS = {
     access_denied: "Blocked", domain_denied: "Website not allowed", backend_offline: "Backend offline", home_offline: "Home offline",
-    home_auth_failed: "Home rejected the token", home_secret_wrong: "Secret refused", home_part_missing: "OSapi Home missing",
+    home_not_allowed: "Tunnel not let in", home_secret_wrong: "Secret refused", home_part_missing: "OSapi Home missing",
   };
   const isBlocked = (kind) => kind === "access_denied" || kind === "domain_denied";
   const HOME = {
     online: "Home server is online",
     home_offline: "Home server is offline",
-    home_auth_failed: "Home rejected the gateway's token",
-    home_redirects: "Home server only sends redirects",
+    home_not_allowed: "Your container doesn't let your tunnel in",
     home_secret_wrong: "OSapi Home refused the secret",
     home_part_missing: "OSapi Home isn't answering",
     gateway_misconfigured: "Your container isn't connected yet",
@@ -833,11 +832,11 @@ __DOCS__
   }
 
   function renderBackends() {
-    const { backends, routes, connected, container } = state;
-    $("backend-setup").hidden = connected;
-    $("container-line").hidden = !connected;
-    $("container").textContent = container ?? "reached through HOME_ORIGIN";
-    $("backends-table").hidden = !connected && backends.length === 0;
+    const { backends, routes, container } = state;
+    $("backend-setup").hidden = Boolean(container);
+    $("container-line").hidden = !container;
+    $("container").textContent = container ?? "";
+    $("backends-table").hidden = !container && backends.length === 0;
     table("backends-table", ["Name", "Address", "Used by", "Status", ""], backends.map((b) => {
       const used = [...new Set(routes.filter((r) => r.backend === b.id).map((r) => r.path))];
       const [text, className] = { true: ["Online", "good"], false: ["Offline", "bad"] }[online[b.id]] ?? ["Not checked", "soft"];
@@ -854,7 +853,7 @@ __DOCS__
     $("backend-alert").textContent = down.length === 1 ? "Offline" : `${down.length} offline`;
     live("backends", backends.length === 0 ? "You have no backends yet."
       : down.length ? `${down.map((b) => b.name).join(", ")} ${down.length === 1 ? "is" : "are"} offline.` : `You have ${backends.length} ${backends.length === 1 ? "backend" : "backends"}.`, down.length ? "bad" : backends.length ? "good" : "");
-    live("container", container ? `You're connected to ${container}.` : connected ? "You're connected through HOME_ORIGIN." : "You're not connected yet.", connected ? "good" : "warn");
+    live("container", container ? `You're connected to ${container}.` : "You're not connected yet.", container ? "good" : "warn");
     live("container-ip", container?.replace(/:\d+$/, "") ?? "192.168.1.20");
     live("manage-host", location.hostname === "localhost" ? "api.example.com/manage" : location.host + "__BASE__");
   }
@@ -869,6 +868,20 @@ __DOCS__
     form.elements.address.value = backend?.address ?? "";
   }
 
+  // Why Cloudflare could not reach the container. The code itself is shown too.
+  const NO_WAY = "Cloudflare found no way to that IP. In Cloudflare, under Networking, Routes, check that the container's IP is there and goes to the right tunnel, and that the tunnel is connected.";
+  const OLD_TUNNEL = "The tunnel can't do this yet. Update cloudflared to 2025.7.0 or newer, and let it use QUIC (UDP port 7844).";
+  const REASONS = {
+    connection_refused: "The tunnel works, but nothing answers at that address. Is it the container's IP? Is it running? Run the installer again with your tunnel's IP at the end.",
+    connection_timeout: "The tunnel works, but the container doesn't answer. Check its IP, and any firewall in front of it.",
+    timeout: NO_WAY, destination_unavailable: NO_WAY, destination_not_found: NO_WAY, destination_ip_unroutable: NO_WAY,
+    // Seen when no route covers the IP: a private one is then refused as an internet address.
+    destination_ip_prohibited: "Cloudflare has no route for that IP, most likely. In Cloudflare, go to Networking, Routes, Create route, Tunnel CIDR. Pick your tunnel and enter the container's IP with /32 at the end. Leave the virtual network on default.",
+    dns_error: OLD_TUNNEL, dns_timeout: OLD_TUNNEL,
+    http_request_denied: "A policy in your Cloudflare Zero Trust blocks it.",
+    no_permission: "Cloudflare doesn't let OSapi use your network yet. In Docs, under \"3. Connect it\", see \"Give the deploy permission\".",
+  };
+
   async function checkHome() {
     let ok = false, title = "Could not check the home server", detail = "";
     $("check-home").disabled = true;
@@ -878,12 +891,11 @@ __DOCS__
       title = HOME[h.state] ?? h.state;
       online = Object.fromEntries((h.backends ?? []).map((b) => [b.id, b.online]));
       detail = ok ? `Answered in ${h.ms} ms.`
-        : { home_offline: state?.container ? "Check that the container is running, and that its IP is on your tunnel's routes in Cloudflare." : "Check the container and the tunnel.", home_auth_failed: "Check the service token and its policy.",
+        : { home_offline: `${REASONS[h.reason] ?? "Check that the container and the tunnel are running."} (${h.reason})`,
+            home_not_allowed: "Run the installer in the container again, with the IP of the machine that runs your tunnel at the end.",
             home_secret_wrong: "The secret isn't the one in your container. Change it on the Backends tab.",
             home_part_missing: "Something else answered at that address. Check it on the Backends tab, and run the installer in the container again.",
-            home_redirects: "Calls are sent back to the same address and never reach your API. Check that HOME_ORIGIN goes to your tunnel, not to a reverse proxy.",
-            gateway_misconfigured: "Connect your container on the Backends tab." }[h.state] ?? "";
-      if (ok && (h.status === 401 || h.status === 403)) detail += ` It replied with ${h.status}, so check the service token if calls fail.`;
+            gateway_misconfigured: REASONS[h.reason] ?? "Connect your container on the Backends tab." }[h.state] ?? "";
     } catch { /* The title already says it. */ }
     $("check-home").disabled = false;
     $("home").textContent = title;

@@ -38,6 +38,7 @@ api.example.com
 ## What it does
 
 - Keeps your page online when your server is off, and tells it that the server is offline
+- Your container refuses every call that OSapi hasn't checked, however it gets there
 - Keeps your server private. You don't open any ports, and your home IP stays hidden.
 - Only lets through the routes you list. Everything else stops at Cloudflare.
 - Sends each route to the backend you pick, anywhere on your home network
@@ -346,9 +347,9 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 
 **OSapi Home.** Run the Debian installer again. It keeps the secret, your tunnel's IP and the guestbook. In Docker, get the newest files and run `docker compose up -d --build`.
 
-**Coming from version 0.7 or older?** Your old settings and addresses keep working. To switch to the way described here, which needs no address for your tunnel:
+**Coming from version 0.8 or older?** OSapi doesn't use `HOME_ORIGIN`, `HOME_SECRET`, `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` anymore. To switch:
 
-1. Do steps [1](#1-set-up-your-container) and [2](#2-add-it-to-your-tunnel), then "Let it use your network" in [3](#3-deploy-osapi), then [4](#4-connect-them). From then on, `HOME_ORIGIN`, `HOME_SECRET`, `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` aren't used, so you can remove them.
+1. Do steps [1](#1-set-up-your-container) and [2](#2-add-it-to-your-tunnel), then "Let it use your network" in [3](#3-deploy-osapi), then [4](#4-connect-them). Then remove those four settings from your Worker.
 2. Remove `home-api.example.com` from your tunnel and from Access, if you had it.
 3. To move the manager to a path, see [The manager's address](#the-managers-address).
 
@@ -356,11 +357,11 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 
 | Problem | What to do |
 | --- | --- |
-| "Home server is offline", or `home_offline` | Is the container running? Is its IP on your tunnel's routes, as in [step 2](#2-add-it-to-your-tunnel)? Does it let your tunnel in? Run the installer again with the IP of the machine that runs the tunnel. Is `cloudflared` 2025.7.0 or newer, and is UDP port 7844 open on the way out? |
+| "Home server is offline", or `home_offline` | The **Overview** tab says why, with a code from Cloudflare. `destination_ip_prohibited`, `destination_ip_unroutable`, `destination_not_found` or `timeout`: check the route in [step 2](#2-add-it-to-your-tunnel). `connection_refused`: run the installer again with your tunnel's IP at the end. `dns_error`: update `cloudflared` to 2025.7.0 or newer, and let it use UDP port 7844. |
 | "Your container isn't connected yet", or `gateway_misconfigured` | Do [step 4](#4-connect-them). |
 | "OSapi Home refused the secret", or `home_secret_wrong` | See the right one with `cat /etc/osapi/secret` in the container. Change it on the **Backends** tab. |
 | "OSapi Home isn't answering", or `home_part_missing` | Something else answered. Check the address on the **Backends** tab, and run the installer in the container again. |
-| "Home server only sends redirects" | You still use the old `HOME_ORIGIN`, and that address goes to a reverse proxy. Do [step 4](#4-connect-them). |
+| "Your container doesn't let your tunnel in", or `home_not_allowed` | Run the installer in the container again, with the IP of the machine that runs your tunnel at the end. |
 | Routes, keys and domains have no effect | `api.example.com` still goes straight to your home. Do [step 10](#3-deploy-osapi) again. To check, open `https://api.example.com/icon.svg`. If you see the OSapi logo, it goes through OSapi. |
 | The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address and path. |
 | The manager's address shows `not_found` or the guestbook | `MANAGE_HOST` doesn't match the address you opened. |
@@ -409,7 +410,7 @@ npm run dev:manage   # the manager, at http://localhost:8788
 npm run check        # the tests
 ```
 
-These are for testing, so don't leave them running. The local manager has no login.
+These are for testing, so don't leave them running. The local manager has no login. To connect them to OSapi Home on the same computer, open the local manager, select **Connect** on the **Backends** tab, and enter `127.0.0.1:8080` and its secret.
 
 To deploy without the button, put your settings in a file. Git ignores it.
 

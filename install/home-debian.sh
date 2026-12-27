@@ -26,7 +26,7 @@ main() {
   local tunnel_ip=${1:-}
   # Without an address, keep the one from last time, so an update does not cut off the tunnel.
   if [ -z "$tunnel_ip" ] && [ -f "$CONF" ]; then
-    tunnel_ip=$(sed -n 's/^ *allow \([0-9.]*\);$/\1/p' "$CONF" | grep -v '^127\.' | head -n 1 || true)
+    tunnel_ip=$(sed -n -e 's/^ *allow \([0-9.]*\);$/\1/p' -e 's/^ *\([0-9.]*\) 1;$/\1/p' "$CONF" | grep -v '^127\.' | head -n 1 || true)
   fi
   [ -z "$tunnel_ip" ] || [[ $tunnel_ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "$tunnel_ip is not an IPv4 address"
   [ "$(id -u)" = 0 ] || fail "run this as root"
@@ -48,8 +48,8 @@ main() {
 
   if [ -n "$tunnel_ip" ]; then
     sed -i -e 's/listen 127\.0\.0\.1:8080;/listen 8080;/' \
-      -e "s/^\( *\)# ACCESS$/\1allow 127.0.0.1;\n\1allow $tunnel_ip;\n\1deny all;/" "$tmp/nginx.conf"
-    grep -q 'deny all;' "$tmp/nginx.conf" || fail "could not lock it down, so nothing was changed"
+      -e "s/^\( *\)default 1; # ACCESS$/\1default 0;\n\1127.0.0.1 1;\n\1$tunnel_ip 1;/" "$tmp/nginx.conf"
+    grep -q '^ *default 0;$' "$tmp/nginx.conf" || fail "could not lock it down, so nothing was changed"
   fi
   local php_fpm
   php_fpm=php$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')-fpm
@@ -82,7 +82,9 @@ main() {
   systemctl enable --quiet "$php_fpm" osapi
   systemctl restart "$php_fpm" osapi
 
-  curl --noproxy '*' -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/posts >/dev/null 2>&1 ||
+  # The secret goes in through a pipe, so it never shows up in a list of processes.
+  printf 'header = "X-OSapi-Secret: %s"\n' "$(cat "$SECRET")" |
+    curl -K - --noproxy '*' -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/posts >/dev/null 2>&1 ||
     fail "it does not answer. Look at: journalctl -u osapi"
 
   echo

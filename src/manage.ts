@@ -6,7 +6,7 @@ import { addDomain } from "./domains.ts";
 import { rangeProblem } from "./ip.ts";
 import { verifyAccessJwt } from "./jwt.ts";
 import { createPageToken, hasPageToken, opensInTab } from "./page.ts";
-import { gatewayError, HOME_CHECK, homeSecret, proxyToHome, type Env } from "./proxy.ts";
+import { gatewayError, HOME_CHECK, proxyToHome, type Env } from "./proxy.ts";
 import { matchRoute } from "./router.ts";
 import { forget, placeRoute, readRules, routeId, saveBackends, saveContainer, saveDomains, saveRoutes, toId } from "./routes.ts";
 import { withTables } from "./schema.ts";
@@ -172,8 +172,6 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
     yourIp: request.headers.get("cf-connecting-ip"),
     routes: routes.map((r) => ({ id: routeId(r), path: r.path, methods: r.methods, access: r.access ?? "private", keys: r.keys ?? null, ips: r.ips ?? null, backend: r.backend ?? null })),
     backends: backends.map((b) => ({ ...b, address: bareAddress(b) })),
-    // Without a connection to OSapi Home, there is nothing that can send calls to a backend.
-    connected: Boolean(homeSecret(env, container)),
     container: container ? new URL(container.address).host : null,
     domains: domains.map((domain) => ({ id: toId(domain), domain })),
     keys: (keys!.results as { paths: string }[]).map((k) => ({ ...k, paths: JSON.parse(k.paths) })),
@@ -187,23 +185,18 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
 async function homeStatus(request: Request, env: Env, cfg: GatewayConfig): Promise<Response> {
   const started = Date.now();
   const { backends, container } = await readRules(env.DB, cfg);
-  const connected = Boolean(homeSecret(env, container));
-  // Any answer from home, a 404 included, proves the tunnel and the API are up.
   const probe = new Request(new URL("/", request.url), { method: "GET" });
-  const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager", connected ? HOME_CHECK : undefined, container);
+  const { response, problem, reason } = await proxyToHome(probe, env, cfg.timeoutMs, "manager", container, HOME_CHECK);
   const ms = Date.now() - started;
   const misconfigured = response.status === 500 && (await response.clone().text()).includes("gateway_misconfigured");
-  // A reverse proxy that sends every call back to the same address also answers, but
-  // nothing gets through. With a cookie it can be a normal first visit instead.
-  const loops = response.headers.get("location") === probe.url && !response.headers.has("set-cookie");
   await response.body?.cancel();
   return json({
-    state: problem ?? (misconfigured ? "gateway_misconfigured" : loops ? "home_redirects" : "online"),
-    status: response.status,
+    state: problem ?? (misconfigured ? "gateway_misconfigured" : "online"),
+    reason,
     ms,
     // Asks every backend for its front page. Any answer means it's running.
-    backends: connected && !problem && !misconfigured ? await Promise.all(backends.map(async (backend) => {
-      const answer = await proxyToHome(probe, env, cfg.timeoutMs, "manager", backend, container);
+    backends: !problem && !misconfigured ? await Promise.all(backends.map(async (backend) => {
+      const answer = await proxyToHome(probe, env, cfg.timeoutMs, "manager", container, backend);
       await answer.response.body?.cancel();
       return { id: backend.id, online: !answer.problem };
     })) : [],

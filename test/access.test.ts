@@ -8,7 +8,8 @@ import { ipInRange, rangeProblem } from "../src/ip.ts";
 import { handleManage, managerAt } from "../src/manage.ts";
 import { keepApart, wouldControl } from "../src/page.ts";
 import { parseAddress, PUBLIC_ADDRESS, rememberAddress } from "../src/address.ts";
-import { placeRoute } from "../src/routes.ts";
+import { placeRoute, saveContainer } from "../src/routes.ts";
+import { withTables } from "../src/schema.ts";
 import { isNewer } from "../src/update.ts";
 import { testDb } from "./d1.ts";
 
@@ -38,14 +39,20 @@ before(async () => {
   mock.method(globalThis, "fetch", async (url: URL | string, init?: RequestInit) => {
     if (String(url) === `https://${TEAM}.cloudflareaccess.com/cdn-cgi/access/certs`) return Response.json(certs);
     forwarded = new Headers(init?.headers);
-    return new Response("from home");
+    return new Response("from home", { headers: marked ? { "x-osapi-home": "1" } : {} });
   });
 });
 after(() => mock.restoreAll());
-beforeEach(() => {
+/** A container that is only a stand-in: the mocked fetch answers for it. */
+const CONTAINER = { address: "http://127.0.0.1:1", secret: "s3cret" };
+let marked = true;
+beforeEach(async () => {
+  marked = true;
   db = testDb();
+  await withTables(db as never);
+  await saveContainer(db as never, CONTAINER);
   forwarded = undefined;
-  env = { DB: db, HOME_ORIGIN: "http://127.0.0.1:1", MANAGE_TEAM: TEAM, MANAGE_AUD: AUD } as never;
+  env = { DB: db, MANAGE_TEAM: TEAM, MANAGE_AUD: AUD } as never;
 });
 
 async function call(path: string, headers: Record<string, string> = {}) {
@@ -122,11 +129,11 @@ test("a database failure closes everything, but the page and known routes stay u
   const broken = testDb();
   broken.prepare = () => { throw new Error("down"); };
   const ASSETS = { fetch: async (r: Request) => new Response("page", { status: new URL(r.url).pathname === "/" ? 200 : 404 }) };
-  env = { HOME_ORIGIN: "http://127.0.0.1:1", DB: broken, ASSETS } as never;
+  env = { DB: broken, ASSETS } as never;
   assert.equal((await call("/api/open")).status, 500, "the file must not reopen a route closed in the manager");
   assert.equal(await (await call("/")).text(), "page");
 
-  env = { HOME_ORIGIN: "http://127.0.0.1:1", DB: db } as never;
+  env = { DB: db } as never;
   assert.equal((await call("/api/open")).status, 200);
   db.prepare = () => { throw new Error("down"); };
   mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 });
@@ -140,11 +147,11 @@ test("tables are created on first use, and a failed attempt is retried", async (
   const flaky = testDb();
   const batch = flaky.batch;
   flaky.batch = () => Promise.reject(new Error("not yet"));
-  env = { HOME_ORIGIN: "http://127.0.0.1:1", DB: flaky } as never;
+  env = { DB: flaky } as never;
   assert.equal((await call("/api/other")).status, 500);
   flaky.batch = batch;
   assert.equal((await call("/api/other")).status, 403);
-  env = { HOME_ORIGIN: "http://127.0.0.1:1" } as never;
+  env = {} as never;
   assert.equal((await call("/api/other")).status, 500, "no database at all stays closed");
 });
 
@@ -256,13 +263,13 @@ test("the container is reached over the private network", async () => {
   const secret = "a1b2".repeat(16);
   const save = async (body: object) => { const res = await manage("POST", "/api/container", body); return { status: res.status, ...((await res.json()) as { message?: string }) }; };
   const load = async () => (await manage("GET", "/api/state")).text();
+  db = testDb();
   env = { DB: db, MANAGE_TEAM: TEAM, MANAGE_AUD: AUD } as never;
   assert.match((await save({ address: "192.168.1.20:8080", secret })).message!, /permission/);
-  assert.match(await load(), /"connected":false,"container":null/);
+  assert.match(await load(), /"container":null/);
   assert.deepEqual(await (await call("/api/open")).json(), { error: "gateway_misconfigured" });
 
-  // An old address and its lock are still set. The container takes over from them.
-  env = { ...(env as object), HOME_NETWORK, HOME_ORIGIN: "https://home-api.test", ACCESS_CLIENT_ID: "id", ACCESS_CLIENT_SECRET: "lock", HOME_SECRET: "old" } as never;
+  env = { ...(env as object), HOME_NETWORK } as never;
   for (const [address, why] of [["8.8.8.8:8080", /home network/], ["127.0.0.1:8080", /hostname -I/], ["https://192.168.1.20", /https/], ["osapi.lan", /Names/]] as const) {
     assert.match((await save({ address, secret })).message!, why, address);
   }
@@ -270,14 +277,14 @@ test("the container is reached over the private network", async () => {
   assert.match((await save({ address: "192.168.1.20", secret: "short" })).message!, /whole secret/);
   assert.equal((await save({ address: " 192.168.1.20 ", secret: ` ${secret} ` })).status, 200);
   const state = await load();
-  assert.match(state, /"connected":true,"container":"192\.168\.1\.20:8080"/);
+  assert.match(state, /"container":"192\.168\.1\.20:8080"/);
   assert.ok(!state.includes(secret), "the manager never shows the secret again");
 
   forwarded = undefined;
   assert.equal(await (await call("/api/open?a=1")).text(), "from the container");
   assert.equal(calls.at(-1)!.url, "http://192.168.1.20:8080/api/open?a=1");
-  assert.equal(calls.at(-1)!.headers.get("cf-access-client-secret"), null);
-  assert.equal(forwarded, undefined, "nothing goes to the old address");
+  assert.equal(calls.at(-1)!.headers.get("x-osapi-secret"), secret, "every call has it");
+  assert.equal(forwarded, undefined, "nothing goes over the internet");
 
   const { id } = (await (await manage("POST", "/api/backends", { name: "Casino", address: "192.168.1.50:3000" })).json()) as { id: string };
   await manage("POST", "/api/routes", { path: "/casino/*", methods: ["GET"], access: "public", backend: id });
@@ -457,7 +464,7 @@ test("pages on allowed websites can call the API, others can't", async () => {
   const real = globalThis.fetch;
   mock.method(globalThis, "fetch", async (u: URL, init: RequestInit) => {
     const res = await real(u, init);
-    return String(u).startsWith("http://127") ? new Response(res.body, { headers: { "access-control-allow-origin": "*" } }) : res;
+    return String(u).startsWith("http://127") ? new Response(res.body, { headers: { ...Object.fromEntries(res.headers), "access-control-allow-origin": "*" } }) : res;
   });
   assert.equal((await from("https://any.test")).headers.get("access-control-allow-origin"), "*", "without a list, home decides");
 
@@ -551,20 +558,6 @@ test("a route can let in only the services and IPs you pick", async () => {
   assert.equal((await route("/api/secret")).keys, null, "public routes keep no list");
 });
 
-test("a server that only redirects to itself is not online", async () => {
-  const state = async (location: string, headers: Record<string, string> = {}) => {
-    const fake = mock.method(globalThis, "fetch", async () => new Response(null, { status: 301, headers: { location, ...headers } }));
-    // Local, so the check itself is the only thing that is fetched.
-    const res = await manage("GET", "/api/home", undefined, {}, "http://localhost");
-    fake.mock.restore();
-    return ((await res.json()) as { state: string }).state;
-  };
-  assert.equal(await state("http://127.0.0.1:1/"), "home_redirects");
-  assert.equal(await state("/"), "home_redirects");
-  assert.equal(await state("/login"), "online", "a normal redirect is an answer");
-  assert.equal(await state("/", { "set-cookie": "seen=1" }), "online", "a first visit can set a cookie and come back");
-});
-
 test("every tab has docs, and links in them lead somewhere", async () => {
   const [page, docs] = await Promise.all(["manage.html", "docs.html"].map((f) => readFile(new URL(`../src/${f}`, import.meta.url), "utf8")));
   const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m[1]!);
@@ -595,8 +588,7 @@ test("backends: only addresses on the home network", () => {
 });
 
 test("backends: a route is sent to the one you picked", async () => {
-  env = { ...(env as object), HOME_SECRET: "s3cret" } as never;
-  type State = { connected: boolean; backends: { id: string; name: string; address: string }[]; routes: { id: string; path: string; backend: string | null }[]; activity: { what: string }[] };
+  type State = { backends: { id: string; name: string; address: string }[]; routes: { id: string; path: string; backend: string | null }[]; activity: { what: string }[] };
   const load = async () => (await (await manage("GET", "/api/state")).json()) as State;
   const save = async (what: string, body: object) => { const r = await manage("POST", `/api/${what}`, body); return { status: r.status, ...(await r.json() as { message?: string; id?: string }) }; };
   const route = async (path: string) => (await load()).routes.find((r) => r.path === path)!;
@@ -609,7 +601,8 @@ test("backends: a route is sent to the one you picked", async () => {
   assert.equal((await save("routes", { ...(await route("/api/open")), backend: id })).status, 200);
   assert.equal((await route("/api/open")).backend, id);
 
-  // Home is a stand-in here, so its answer isn't marked. That is reported, not passed on.
+  // An answer that isn't marked came from something else. That is reported, not passed on.
+  marked = false;
   const forged = { "x-osapi-backend": "http://10.0.0.1", "x-osapi-secret": "guess", "x-osapi-check": "home" };
   const missing = await call("/api/open", forged);
   assert.deepEqual([missing.status, await missing.json()], [502, { error: "home_part_missing" }]);
@@ -617,10 +610,11 @@ test("backends: a route is sent to the one you picked", async () => {
   assert.equal(forwarded!.get("x-osapi-secret"), "s3cret");
   assert.equal(forwarded!.get("x-osapi-check"), null);
 
-  // Without a backend, neither goes along: the tunnel may lead straight to someone's API.
+  // Without a backend, it goes to the guestbook. What the caller made up never gets through.
+  marked = true;
   await manage("POST", "/api/routes", { path: "/plain", methods: ["GET"], access: "public" });
   assert.equal((await call("/plain", forged)).status, 200);
-  for (const name of Object.keys(forged)) assert.equal(forwarded!.get(name), null, name);
+  assert.deepEqual(Object.keys(forged).map((name) => forwarded!.get(name)), [null, "s3cret", null]);
 
   // A new address applies to its routes, and it can't be removed from under them.
   assert.equal((await save("backends", { id, name: "Boardwalk", address: "192.168.1.60:4000" })).status, 200);
@@ -633,15 +627,6 @@ test("backends: a route is sent to the one you picked", async () => {
   assert.equal((await manage("DELETE", `/api/backends/${id}`)).status, 200);
   assert.deepEqual((await load()).backends, []);
   assert.ok((await load()).activity.some((a) => a.what.includes("to Boardwalk") || a.what.includes("to Casino")));
-
-  // Without the secret nothing is sent, instead of being sent without it.
-  const again = await save("backends", { name: "Casino", address: "192.168.1.50:3000" });
-  await save("routes", { ...(await route("/api/open")), backend: again.id });
-  env = { ...(env as object), HOME_SECRET: " " } as never;
-  forwarded = undefined;
-  assert.deepEqual(await (await call("/api/open")).json(), { error: "gateway_misconfigured" });
-  assert.equal(forwarded, undefined);
-  assert.equal((await load()).connected, false);
 });
 
 test("versions compare by number", () => {

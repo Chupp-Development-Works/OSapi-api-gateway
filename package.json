@@ -2,13 +2,13 @@
   "name": "osapi",
   "private": true,
   "type": "module",
-  "version": "0.8.1",
+  "version": "0.9.1",
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
-    "dev": "wrangler dev --local --port 8787 --var HOME_ORIGIN:http://127.0.0.1:8080",
-    "dev:manage": "wrangler dev --local --port 8788 --var HOME_ORIGIN:http://127.0.0.1:8080 --var MANAGE_HOST:localhost",
+    "dev": "wrangler dev --local --port 8787",
+    "dev:manage": "wrangler dev --local --port 8788 --var MANAGE_HOST:localhost",
     "deploy": "node install/deploy.mjs",
     "typecheck": "tsc",
     "test": "node --test test/*.test.ts",

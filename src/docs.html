@@ -80,7 +80,7 @@ docker compose exec home cat /secret/secret</code></pre>
           <li>Go to <a href="#overview">Overview</a>. It should say <b>Home server is online</b>.</li>
         </ol>
         <p><span class="live" data-live="container"></span></p>
-        <p>The secret proves to your container that a call came from OSapi. It's kept in OSapi's own database, and never shown again.</p>
+        <p>The secret proves to your container that a call came from OSapi, so all the checks are done. Without it, the container refuses every call. It's kept in OSapi's own database, and never shown again.</p>
         <h3>Give the deploy permission</h3>
         <p>You only do this once. Cloudflare's build token can't use your private network until you allow it. If <b>Connect</b> says so:</p>
         <ol>
@@ -89,11 +89,13 @@ docker compose exec home cat /secret/secret</code></pre>
           <li>Open your Worker's last build and run it again.</li>
         </ol>
         <h3>It says offline</h3>
-        <ul>
-          <li>Did you add the container's IP to the tunnel? See <button type="button" class="link" data-docs="setup-tunnel">step 2</button>.</li>
-          <li>Does the container let in your tunnel? Run its installer again with the IP of the machine that runs the tunnel. See <button type="button" class="link" data-docs="setup-home">step 1</button>.</li>
-          <li>Is <code>cloudflared</code> version 2025.7.0 or newer?</li>
-        </ul>
+        <p>The <a href="#overview">Overview</a> tab says why, with a short code from Cloudflare:</p>
+        <dl>
+          <dt><code>destination_ip_prohibited</code>, <code>destination_ip_unroutable</code>, <code>destination_not_found</code>, <code>timeout</code></dt><dd>Cloudflare found no way to the container's IP. Check <button type="button" class="link" data-docs="setup-tunnel">step 2</button>: the right IP, the right tunnel, the default virtual network, and is the tunnel connected?</dd>
+          <dt><code>connection_refused</code></dt><dd>The tunnel works, but nothing answers there. Run the installer again with your tunnel's IP at the end, as in <button type="button" class="link" data-docs="setup-home">step 1</button>. Without that IP, the container only listens to itself.</dd>
+          <dt><code>connection_timeout</code></dt><dd>The tunnel works, but the container doesn't answer. Check its IP and any firewall.</dd>
+          <dt><code>dns_error</code></dt><dd><code>cloudflared</code> is older than 2025.7.0, or it can't use QUIC.</dd>
+        </dl>
       </article>
 
 
@@ -215,7 +217,7 @@ docker compose exec home cat /secret/secret</code></pre>
           <dt>Home offline <code>home_offline</code></dt><dd>Nothing came back from your server in time. Check that the container and the tunnel are running. See <button type="button" class="link" data-docs="setup-connect">Connect it</button>.</dd>
           <dt>Secret refused <code>home_secret_wrong</code></dt><dd>The secret isn't the one in your container. See it with <code>cat /etc/osapi/secret</code>, and change it on <a href="#backends">Backends</a>.</dd>
           <dt>OSapi Home missing <code>home_part_missing</code></dt><dd>Something else answered, such as an old version. Check the container's address on <a href="#backends">Backends</a>, and run its installer again.</dd>
-          <dt>Home rejected the token <code>home_auth_failed</code></dt><dd>Only with the old <code>HOME_ORIGIN</code> setting: the lock on that address refused OSapi.</dd>
+          <dt>Tunnel not let in <code>home_not_allowed</code></dt><dd>Your container only lets in one machine, and your tunnel is another. Run the installer in the container again, with the IP of the machine that runs your tunnel at the end.</dd>
         </dl>
         <h3>Not listed here</h3>
         <dl class="errors">
@@ -261,7 +263,7 @@ docker compose exec home cat /secret/secret</code></pre>
         <dl class="fixes">
           <dt>Routes, keys and domains have no effect</dt><dd>Your API's address still goes straight to your server. See <button type="button" class="link" data-docs="address">Your API's address</button>.</dd>
           <dt>"Home server is offline"</dt><dd>See the list in <button type="button" class="link" data-docs="setup-connect">Connect it</button>.</dd>
-          <dt>"Home server only sends redirects"</dt><dd>OSapi still uses the old <code>HOME_ORIGIN</code> setting, and that address goes to a reverse proxy. Do <button type="button" class="link" data-docs="setup-connect">Connect it</button>, and the setting isn't used anymore.</dd>
+          <dt>Someone can open the container another way</dt><dd>They only see <code>403 Forbidden</code>. The container refuses every call that doesn't have OSapi's secret. If you still have an old address for it, such as <code>home-api.example.com</code>, remove it from your tunnel.</dd>
           <dt>The manager says <code>sign_in_required</code></dt><dd>See <button type="button" class="link" data-docs="login">The manager's address and login</button>.</dd>
           <dt>A key works on some routes, but not on one</dt><dd>That route only lets in the services you picked. Edit it and pick this one too.</dd>
           <dt>Edits to <code>gateway.config.ts</code> do nothing</dt><dd>A route was changed in the manager, which is now in charge. Make the change on the Routes tab.</dd>
