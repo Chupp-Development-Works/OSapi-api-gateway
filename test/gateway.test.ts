@@ -128,4 +128,6 @@ test("refuses to run against a remote home without https or a token", async () =
   assert.equal((await run({ HOME_ORIGIN: "https://home.test" })).status, 500);
   assert.equal((await run({ ...env, HOME_ORIGIN: "http://home.test" })).status, 500);
   assert.equal((await run({})).status, 500);
+  assert.equal((await run({ ...env, HOME_ORIGIN: "" })).status, 500);
+  assert.equal((await run({ ...env, HOME_ORIGIN: "later" })).status, 500);
 });

@@ -1,3 +1,15 @@
-# Local development only. Copy to .dev.vars, which git ignores.
-HOME_ORIGIN=http://127.0.0.1:8080
-MANAGE_HOST=localhost
+# The settings a deployed OSapi needs. Cloudflare asks for these when you use the
+# Deploy to Cloudflare button. For the command line, see "Deploy" in README.md.
+# Local development does not need them.
+
+# Address of your tunnel, such as https://home-api.example.com
+HOME_ORIGIN=
+# Service token that opens the tunnel
+ACCESS_CLIENT_ID=
+ACCESS_CLIENT_SECRET=
+# Address of the manager, such as manage.example.com
+MANAGE_HOST=
+# Your Zero Trust team name: the part before .cloudflareaccess.com
+MANAGE_TEAM=
+# AUD tag of the manager's Access application
+MANAGE_AUD=

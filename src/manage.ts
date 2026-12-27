@@ -6,6 +6,13 @@ import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
 
 const MAX_DAYS = 3650;
 
+// These settings are typed by hand, and Cloudflare itself shows them as full URLs.
+const bareHost = (value = "") => value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+
+export function isManageHost(hostname: string, env: Env): boolean {
+  return Boolean(env.MANAGE_HOST) && hostname === bareHost(env.MANAGE_HOST);
+}
+
 export async function handleManage(request: Request, env: Env, cfg: GatewayConfig, page: string): Promise<Response> {
   const url = new URL(request.url);
   const user = await signedInUser(request, url, env);
@@ -39,13 +46,15 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
 async function signedInUser(request: Request, url: URL, env: Env): Promise<string | null> {
   // Cloudflare never routes a request for "localhost", so this only happens in local development.
   if (url.hostname === "localhost") return "local development";
-  if (!env.MANAGE_TEAM || !env.MANAGE_AUD) {
+  const team = bareHost(env.MANAGE_TEAM).replace(/\.cloudflareaccess\.com$/, "");
+  const aud = env.MANAGE_AUD?.trim();
+  if (!team || !aud) {
     console.error("MANAGE_TEAM and MANAGE_AUD are not set");
     return null;
   }
   // Checked here as well, so a removed Access application locks the manager instead of opening it.
   const token = request.headers.get("cf-access-jwt-assertion");
-  return token ? verifyAccessJwt(token, env.MANAGE_TEAM, env.MANAGE_AUD) : null;
+  return token ? verifyAccessJwt(token, team, aud) : null;
 }
 
 async function state(request: Request, env: Env, cfg: GatewayConfig, user: string): Promise<Response> {

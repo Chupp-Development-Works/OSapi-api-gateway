@@ -28,7 +28,6 @@ main() {
 
   cd "$DIR"
   npm ci --no-fund --no-audit
-  cp .dev.vars.example .dev.vars
   CI=1 npm run db:local
 
   cat <<EOF

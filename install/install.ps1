@@ -36,7 +36,6 @@ function Install-OSapi {
     try {
         & $npm ci --no-fund --no-audit
         if ($LASTEXITCODE) { throw 'npm ci failed.' }
-        Copy-Item .dev.vars.example .dev.vars
         $env:CI = '1'
         & $npm run db:local
         if ($LASTEXITCODE) { throw 'Creating the local database failed.' }

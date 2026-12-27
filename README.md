@@ -10,12 +10,19 @@ The page stays up when your server goes down, and the API answers with a clear
 Each route is private, key-only or public. A manager page, behind your own Cloudflare
 Access login, creates and revokes service keys and allowed IPs.
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Chupp-Development-Works/OSapi-api-gateway)
+
+The button puts the gateway and manager on your own Cloudflare account. Do the two locks
+under [Deploy](#deploy) first: they give you the values it asks for.
+
 Status: early. Cached reads, queued writes and rate limits are planned.
 
 ## Install
 
-OSapi has two sides. The gateway runs on Cloudflare, and you deploy it from your computer.
-Your API runs at home. Pick one option for each.
+OSapi has two sides. The gateway runs on Cloudflare, and your API runs at home.
+
+You only need the gateway on your computer to try it locally, change it, or deploy it
+without the button.
 
 ### The gateway, on your computer
 
@@ -35,11 +42,10 @@ and changes nothing outside it.
     git clone https://github.com/Chupp-Development-Works/OSapi-api-gateway.git OSapi
     cd OSapi
     npm ci
-    cp .dev.vars.example .dev.vars
     npm run db:local
 
 **Download**: get the [ZIP](https://github.com/Chupp-Development-Works/OSapi-api-gateway/archive/refs/heads/main.zip), unpack it, and run the
-last three commands above inside the folder.
+last two commands above inside the folder.
 
 Then start it. In PowerShell, use `npm.cmd` instead of `npm` if Windows blocks scripts.
 
@@ -139,24 +145,49 @@ Do the steps in this order, so nothing is public before its lock is in place.
 
 Do not put an Access application on `api.example.com`: services could not get past the login.
 
+   Protect that hostname only. Do not use "Protect this Worker behind Access", which would
+   also put a login in front of your API.
+
 **Deploy the gateway**
 
-7. Create the database:
+You now have everything it needs:
 
-       npx wrangler d1 create osapi
+| Setting | Value |
+|---|---|
+| `HOME_ORIGIN` | `https://home-api.example.com` |
+| `ACCESS_CLIENT_ID` | From the service token in step 1 |
+| `ACCESS_CLIENT_SECRET` | From the service token in step 1 |
+| `MANAGE_HOST` | `manage.example.com` |
+| `MANAGE_TEAM` | Your Zero Trust team name |
+| `MANAGE_AUD` | The AUD tag from step 6 |
 
-8. In `wrangler.jsonc`, fill in the `database_id`, both hostnames under `routes`,
-   `HOME_ORIGIN`, `MANAGE_HOST`, `MANAGE_TEAM` and `MANAGE_AUD`.
-9. Create the tables, deploy, and add the token from step 1:
+7. Use one of these.
 
-       npm run db:remote
-       npm run deploy
-       npx wrangler secret put ACCESS_CLIENT_ID
-       npx wrangler secret put ACCESS_CLIENT_SECRET
+   **With the button.** Cloudflare copies this repository to your GitHub or GitLab account,
+   creates the database, asks for the settings above and deploys. After that, every change
+   you push to your copy deploys by itself, including edits to `gateway.config.ts`.
 
-The API returns `gateway_misconfigured` until both secrets are set. The manager stays
-locked until `MANAGE_TEAM` and `MANAGE_AUD` are correct, and checks the login itself, so
-removing the Access application locks it instead of opening it.
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Chupp-Development-Works/OSapi-api-gateway)
+
+   **On the command line**, from the OSapi folder:
+
+       npx wrangler d1 create osapi        # paste the ID into wrangler.jsonc
+       cp .dev.vars.example .secrets.env   # fill in the settings above
+       npm run deploy -- --secrets-file .secrets.env
+
+   Git ignores `.secrets.env`. Cloudflare keeps the settings, so later you only need
+   `npm run deploy`.
+
+8. In the Cloudflare dashboard, open the Worker and go to Settings > Domains & Routes. Add
+   `api.example.com` and `manage.example.com` as custom domains.
+9. Open `https://manage.example.com`. It should ask you to log in, then show your home
+   server as online.
+
+To change a setting later, edit it in the Worker's settings in the dashboard.
+
+A missing or wrong setting never opens anything. The API answers `gateway_misconfigured`,
+`home_auth_failed` or `home_offline`, and the manager stays locked. The manager also checks
+the login itself, so removing its Access application locks it instead of opening it.
 
 The demo guestbook has no spam protection or moderation. Do not leave it public.
 
@@ -167,7 +198,7 @@ The demo guestbook has no spam protection or moderation. Do not leave it public.
 | 403 | `access_denied` | The route needs a service key or an allowed IP |
 | 404 | `not_found` | Path is not in the config |
 | 405 | `method_not_allowed` | Path is listed, method is not |
-| 500 | `gateway_misconfigured` | Bad `HOME_ORIGIN` or missing secrets |
+| 500 | `gateway_misconfigured` | Bad `HOME_ORIGIN` or missing service token |
 | 500 | `access_check_failed` | The database is missing or its tables were not created |
 | 502 | `home_auth_failed` | Access asked for a login: check the token and policy |
 | 503 | `home_offline` | Server or tunnel is down, or took too long to answer |

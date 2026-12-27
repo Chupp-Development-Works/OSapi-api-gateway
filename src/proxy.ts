@@ -1,7 +1,7 @@
 export interface Env {
   DB: D1Database;
   ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_ORIGIN: string;
+  HOME_ORIGIN?: string;
   ACCESS_CLIENT_ID?: string;
   ACCESS_CLIENT_SECRET?: string;
   MANAGE_HOST?: string;
@@ -103,7 +103,7 @@ export async function proxyToHome(
 }
 
 function parseOrigin(env: Env): URL | null {
-  if (!URL.canParse(env.HOME_ORIGIN)) {
+  if (!env.HOME_ORIGIN || !URL.canParse(env.HOME_ORIGIN)) {
     console.error("HOME_ORIGIN is missing or not a URL");
     return null;
   }

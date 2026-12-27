@@ -377,7 +377,7 @@
       title = HOME[h.state] ?? h.state;
       detail = ok ? `Answered in ${h.ms} ms.`
         : { home_offline: "Check the server, your API and the tunnel.", home_auth_failed: "Check the service token and its policy.",
-            gateway_misconfigured: "Check HOME_ORIGIN and the two Access secrets." }[h.state] ?? "";
+            gateway_misconfigured: "Check HOME_ORIGIN, ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET in the Worker's settings." }[h.state] ?? "";
       if (ok && (h.status === 401 || h.status === 403)) detail += ` It replied with ${h.status}, so check the service token if calls fail.`;
     } catch { /* The title already says it. */ }
     $("check-home").disabled = false;

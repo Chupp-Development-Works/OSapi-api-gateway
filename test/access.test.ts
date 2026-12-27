@@ -3,7 +3,7 @@ import { after, before, beforeEach, mock, test } from "node:test";
 import { defineConfig, type Route } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
 import { ipInRange, rangeProblem } from "../src/ip.ts";
-import { handleManage } from "../src/manage.ts";
+import { handleManage, isManageHost } from "../src/manage.ts";
 import { testDb } from "./d1.ts";
 
 const cfg = defineConfig({
@@ -149,8 +149,22 @@ test("the manager only accepts a valid Access token", async () => {
   assert.equal(await status(await jwt({}, { kid: "unknown" })), 403);
   const [head, , sig] = (await jwt()).split(".");
   assert.equal(await status(`${head}.${b64(JSON.stringify({ aud: AUD, exp: 9e9, iss: `https://${TEAM}.cloudflareaccess.com` }))}.${sig}`), 403);
-  env = { DB: db } as never;
-  assert.equal(await status(await jwt()), 403, "no settings means locked");
+  env = { DB: db, MANAGE_TEAM: ` https://${TEAM}.cloudflareaccess.com/ `, MANAGE_AUD: `${AUD} ` } as never;
+  assert.equal(await status(await jwt()), 200, "a pasted team URL works too");
+  for (const blank of [{}, { MANAGE_TEAM: "", MANAGE_AUD: "" }, { MANAGE_TEAM: TEAM, MANAGE_AUD: " " }, { MANAGE_TEAM: "later", MANAGE_AUD: "later" }]) {
+    env = { DB: db, ...blank } as never;
+    assert.equal(await status(await jwt()), 403, "missing settings mean locked");
+  }
+});
+
+test("only the manager's own hostname opens it", () => {
+  const is = (host: string, value?: string) => isManageHost(host, { MANAGE_HOST: value } as never);
+  assert.ok(is("manage.test", "manage.test"));
+  assert.ok(is("manage.test", " https://Manage.test/ "));
+  assert.ok(!is("api.test", "manage.test"));
+  assert.ok(!is("osapi.me.workers.dev", "manage.test"));
+  assert.ok(!is("", ""));
+  assert.ok(!is("api.test"));
 });
 
 test("changes from another site are refused", async () => {

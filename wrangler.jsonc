@@ -3,13 +3,13 @@
   "name": "osapi",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  // Only the hostnames below may reach the gateway.
-  "workers_dev": false,
+  // Your own settings and domains are not in this file. See "Deploy" in README.md.
+  // Domains added in the Cloudflare dashboard stay when you deploy again.
+  //
+  // This gives the gateway a workers.dev address, so it can be tried before a domain is
+  // added. The manager never answers there. Set it to false once your domain works.
+  "workers_dev": true,
   "preview_urls": false,
-  "routes": [
-    { "pattern": "api.example.com", "custom_domain": true },
-    { "pattern": "manage.example.com", "custom_domain": true }
-  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -18,17 +18,7 @@
     "run_worker_first": true
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "osapi", "database_id": "REPLACE_WITH_YOUR_DATABASE_ID" }
-  ],
-  "vars": {
-    // Public hostname of your tunnel. No path, no trailing slash.
-    "HOME_ORIGIN": "https://home-api.example.com",
-    "MANAGE_HOST": "manage.example.com",
-    // From Zero Trust: the part before .cloudflareaccess.com, and the manager application's AUD tag.
-    "MANAGE_TEAM": "",
-    "MANAGE_AUD": ""
-  }
-  // Secrets, set with "npx wrangler secret put NAME":
-  //   ACCESS_CLIENT_ID
-  //   ACCESS_CLIENT_SECRET
+    // The Deploy to Cloudflare button fills in the ID. On the command line, paste yours here.
+    { "binding": "DB", "database_name": "osapi", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ]
 }
