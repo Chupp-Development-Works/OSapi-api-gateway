@@ -312,7 +312,7 @@ async function saveRoute(input: Record<string, unknown>, base: string, env: Env,
 /** Saves where the container is. An empty secret keeps the one from before. */
 async function connect(input: Record<string, unknown>, url: URL, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
   const local = url.hostname === "localhost";
-  if (!env.HOME_NETWORK && !local) return invalid("This copy of OSapi can't reach your network yet. Update it, then try again.");
+  if (!env.HOME_NETWORK && !local) return invalid('Cloudflare doesn\'t let OSapi use your network yet. In Docs, under "3. Connect it", see "Give the deploy permission".');
   const parsed = parseBackend(text(input.address, 300) ?? "");
   if (typeof parsed === "string") return invalid(parsed.replace("192.168.1.50:3000", "192.168.1.20:8080"));
   const address = new URL(parsed.address);

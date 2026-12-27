@@ -81,6 +81,13 @@ docker compose exec home cat /secret/secret</code></pre>
         </ol>
         <p><span class="live" data-live="container"></span></p>
         <p>The secret proves to your container that a call came from OSapi. It's kept in OSapi's own database, and never shown again.</p>
+        <h3>Give the deploy permission</h3>
+        <p>You only do this once. Cloudflare's build token can't use your private network until you allow it. If <b>Connect</b> says so:</p>
+        <ol>
+          <li>In Cloudflare, open <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">your API tokens</a> and edit the build token of your Worker.</li>
+          <li>Add the permission <b>Account</b>, <b>Connectivity Directory</b>, <b>Admin</b>, and save.</li>
+          <li>Open your Worker's last build and run it again.</li>
+        </ol>
         <h3>It says offline</h3>
         <ul>
           <li>Did you add the container's IP to the tunnel? See <button type="button" class="link" data-docs="setup-tunnel">step 2</button>.</li>

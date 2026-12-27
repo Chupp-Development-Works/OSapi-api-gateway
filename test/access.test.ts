@@ -257,7 +257,7 @@ test("the container is reached over the private network", async () => {
   const save = async (body: object) => { const res = await manage("POST", "/api/container", body); return { status: res.status, ...((await res.json()) as { message?: string }) }; };
   const load = async () => (await manage("GET", "/api/state")).text();
   env = { DB: db, MANAGE_TEAM: TEAM, MANAGE_AUD: AUD } as never;
-  assert.match((await save({ address: "192.168.1.20:8080", secret })).message!, /Update it/);
+  assert.match((await save({ address: "192.168.1.20:8080", secret })).message!, /permission/);
   assert.match(await load(), /"connected":false,"container":null/);
   assert.deepEqual(await (await call("/api/open")).json(), { error: "gateway_misconfigured" });
 

@@ -119,9 +119,16 @@ You only do this once, also when you add more backends.
    | `MANAGE_TEAM` | Your Zero Trust team name: the part before `.cloudflareaccess.com` |
    | `MANAGE_AUD` | The AUD tag you just copied |
 
+**Let it use your network**
+
+Cloudflare's build token can't use your private network until you allow it. The first deploy works without, so do this after it.
+
+8. Open [your API tokens](https://dash.cloudflare.com/profile/api-tokens) and edit the build token of your Worker. Add the permission **Account**, **Connectivity Directory**, **Admin**, and save.
+9. Open your Worker's last build and run it again.
+
 **Add your address**
 
-8. Open **Workers & Pages** and select your Worker. Go to **Settings**, **Domains & Routes**, **Add**, then **Custom Domain**. Enter `api.example.com`.
+10. Open **Workers & Pages** and select your Worker. Go to **Settings**, **Domains & Routes**, **Add**, then **Custom Domain**. Enter `api.example.com`.
 
    **Does `api.example.com` already go to your home,** such as through Nginx Proxy Manager? Turn it off there and delete its DNS record in Cloudflare first. Otherwise calls keep going around OSapi.
 
@@ -341,7 +348,7 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 
 **Coming from version 0.7 or older?** Your old settings and addresses keep working. To switch to the way described here, which needs no address for your tunnel:
 
-1. Do steps [1](#1-set-up-your-container), [2](#2-add-it-to-your-tunnel) and [4](#4-connect-them). From then on, `HOME_ORIGIN`, `HOME_SECRET`, `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` aren't used, so you can remove them.
+1. Do steps [1](#1-set-up-your-container) and [2](#2-add-it-to-your-tunnel), then "Let it use your network" in [3](#3-deploy-osapi), then [4](#4-connect-them). From then on, `HOME_ORIGIN`, `HOME_SECRET`, `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` aren't used, so you can remove them.
 2. Remove `home-api.example.com` from your tunnel and from Access, if you had it.
 3. To move the manager to a path, see [The manager's address](#the-managers-address).
 
@@ -354,11 +361,11 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 | "OSapi Home refused the secret", or `home_secret_wrong` | See the right one with `cat /etc/osapi/secret` in the container. Change it on the **Backends** tab. |
 | "OSapi Home isn't answering", or `home_part_missing` | Something else answered. Check the address on the **Backends** tab, and run the installer in the container again. |
 | "Home server only sends redirects" | You still use the old `HOME_ORIGIN`, and that address goes to a reverse proxy. Do [step 4](#4-connect-them). |
-| Routes, keys and domains have no effect | `api.example.com` still goes straight to your home. Do [step 8](#3-deploy-osapi) again. To check, open `https://api.example.com/icon.svg`. If you see the OSapi logo, it goes through OSapi. |
+| Routes, keys and domains have no effect | `api.example.com` still goes straight to your home. Do [step 10](#3-deploy-osapi) again. To check, open `https://api.example.com/icon.svg`. If you see the OSapi logo, it goes through OSapi. |
 | The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address and path. |
 | The manager's address shows `not_found` or the guestbook | `MANAGE_HOST` doesn't match the address you opened. |
 | The manager says `open_this_in_a_browser_tab` | Open it in a normal tab of an up-to-date browser. |
-| The deploy fails and names `vpc_networks` | Cloudflare didn't let the deploy use Workers VPC, which is still in beta. The rest works without it: remove the `vpc_networks` line from `wrangler.jsonc` and deploy again. OSapi can't reach a container that way until you put it back. |
+| **Connect** says that Cloudflare doesn't let OSapi use your network yet, or a deploy fails with `10196` | Do [steps 8 and 9](#3-deploy-osapi). If your build runs `npx wrangler deploy`, change that to `npm run deploy` in your Worker's build settings. |
 | The Debian installer says it doesn't answer | Run `journalctl -u osapi`. Something else may be using port 8080. |
 | `backend_offline`, or a backend says **Offline** | Your server is up, but that program didn't answer. Check that it's running, the port is right, it listens on `0.0.0.0`, and its firewall lets in OSapi Home. |
 | `access_denied` | The route needs a key or an allowed IP. The manager's **Problems** tab shows the call. |
