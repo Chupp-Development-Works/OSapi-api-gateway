@@ -125,7 +125,7 @@ function requestHeaders(request: Request, incoming: URL, env: Env, caller: strin
   const headers = new Headers(request.headers);
   for (const name of [...headers.keys()]) {
     // Visitors must not be able to forge anything home trusts.
-    if (/^(?:cf-access-|x-forwarded-|x-gateway-)/.test(name)) headers.delete(name);
+    if (/^(?:cf-access-|x-forwarded-|x-osapi-)/.test(name)) headers.delete(name);
   }
   for (const name of [...HOP_BY_HOP, "host", "forwarded", "x-real-ip"]) headers.delete(name);
 
@@ -137,7 +137,7 @@ function requestHeaders(request: Request, incoming: URL, env: Env, caller: strin
 
   const ip = request.headers.get("cf-connecting-ip");
   if (ip) headers.set("x-forwarded-for", ip);
-  headers.set("x-gateway-client", caller);
+  headers.set("x-osapi-client", caller);
   headers.set("x-forwarded-host", incoming.host);
   headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
 

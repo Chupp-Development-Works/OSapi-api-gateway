@@ -1,4 +1,4 @@
-# API Gateway
+# OSapi
 
 Host your page on Cloudflare and keep your API and database on your own server.
 
@@ -53,7 +53,7 @@ paths that no route matches.
 
 Services send their key in a header:
 
-    curl -H "X-Gateway-Key: agw_..." https://api.example.com/api/stats
+    curl -H "X-OSapi-Key: osapi_..." https://api.example.com/api/stats
 
 Never put a key in a web page or an app you hand out, because anyone can read it there.
 Make those routes `public` and use your own login in the API.
@@ -99,7 +99,7 @@ Do not put an Access application on `api.example.com`: services could not get pa
 
 7. Create the database:
 
-       npx wrangler d1 create api-gateway
+       npx wrangler d1 create osapi
 
 8. In `wrangler.jsonc`, fill in the `database_id`, both hostnames under `routes`,
    `HOME_ORIGIN`, `MANAGE_HOST`, `MANAGE_TEAM` and `MANAGE_AUD`.
@@ -135,7 +135,7 @@ the same as one from Cloudflare. A wrong service token can also appear as a plai
 
 - `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto`, set by the gateway.
   Values sent by visitors are removed.
-- `X-Gateway-Client`: `public`, `ip`, or `key:` and the ID of the key. The key itself is
+- `X-OSapi-Client`: `public`, `ip`, or `key:` and the ID of the key. The key itself is
   removed. The manager's status check calls `/` as `manager`.
 - App cookies in both directions. Cookies starting with `cf_` or `__cf` are removed, so
   the Access session never reaches a visitor. Do not use those prefixes for your own cookies.
@@ -156,7 +156,7 @@ without its query string.
 
 ## License
 
-API Gateway is open source under the [GNU Affero General Public License, version 3](LICENSE).
+OSapi is open source under the [GNU Affero General Public License, version 3](LICENSE).
 If you change it and other people use your version, even only over the internet, you have to
 offer them the source code of that version under the same license.
 

@@ -3,122 +3,246 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>API Gateway manager</title>
+<title>OSapi manager</title>
 <style nonce="__NONCE__">
   :root {
     color-scheme: light dark;
-    --bg: light-dark(#f4f6f5, #121615); --panel: light-dark(#fff, #1a201e);
-    --text: light-dark(#17211e, #e4ebe8); --muted: light-dark(#5a6863, #9aaaa4);
-    --line: light-dark(#d5dcd9, #303936); --accent: light-dark(#0b6b57, #6fd0b8);
-    --on-accent: light-dark(#fff, #0c1a16); --bad: light-dark(#a92c1c, #ff9c8a);
+    --bg: light-dark(#f2f4f8, #0e131b); --card: light-dark(#fff, #171e29); --well: light-dark(#f6f8fb, #0f151e);
+    --side: light-dark(#101722, #090d13); --ink: light-dark(#131b28, #eef2f8); --soft: light-dark(#56617a, #99a5ba);
+    --line: light-dark(#dfe4ec, #283243); --field: light-dark(#b4bdcc, #45526a); --on: light-dark(#fff, #0e131b);
+    --pick: light-dark(#2456c4, #8fb4ff); --good: light-dark(#0f7d57, #52cf9b); --warn: light-dark(#935900, #eab04a);
+    --bad: light-dark(#c22f3d, #ff8585);
     font: 16px/1.5 system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); }
-  main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
-  header { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; justify-content: space-between; }
-  h1 { font-size: 1.5rem; margin: 0; }
-  h2 { font-size: 1.125rem; margin: 0; }
-  .muted, th, small { color: var(--muted); }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; margin-top: 1rem; }
-  section > p { margin: .25rem 0 1rem; max-width: 65ch; }
-  #home { font-size: 1.125rem; font-weight: 600; margin: 0; }
-  #home[data-state="online"] { color: var(--accent); }
-  #home[data-state="bad"], .error { color: var(--bad); }
-  form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; padding-bottom: 1rem; }
-  label { display: grid; gap: .25rem; font-size: .875rem; }
-  fieldset { border: 0; padding: 0; margin: 0; flex-basis: 100%; }
-  legend { font-size: .875rem; padding: 0; }
-  fieldset label { display: inline-flex; align-items: center; margin: .25rem 1rem 0 0; }
-  input, select, button { font: inherit; color: inherit; min-height: 2.5rem; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-  input[type="checkbox"] { min-height: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
-  button { cursor: pointer; }
-  button:disabled { opacity: .6; cursor: default; }
-  button[type="submit"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  button.danger { color: var(--bad); }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
-  th { text-align: left; font-weight: 500; font-size: .875rem; }
-  th, td { padding: .5rem .75rem .5rem 0; border-top: 1px solid var(--line); vertical-align: middle; }
-  td, th { white-space: nowrap; }
-  td code { overflow-wrap: normal; }
-  td:last-child:has(button) { text-align: right; padding-right: 0; }
-  code { font: .875rem ui-monospace, monospace; overflow-wrap: anywhere; }
-  #new-key { border: 1px solid var(--accent); border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
-  #new-key p { margin: 0 0 .5rem; }
-  #new-key button { margin-top: .75rem; }
-  .error { margin: 0 0 1rem; }
   [hidden] { display: none !important; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 1.5rem; line-height: 1.3; }
+  h2 { font-size: 1.0625rem; }
+  code { font: .9em ui-monospace, monospace; }
+  .soft { color: var(--soft); }
+  .error { color: var(--bad); }
+
+  /* The page itself never scrolls. Only long tables do, inside their own panel. */
+  body { margin: 0; height: 100dvh; overflow: hidden; display: grid; grid-template-columns: 15rem minmax(0, 1fr); background: var(--bg); color: var(--ink); }
+  aside { background: var(--side); color: #b9c3d4; padding: 1.25rem .75rem; display: flex; flex-direction: column; min-height: 0; }
+  .brand { color: #fff; font-size: 1.25rem; font-weight: 700; padding: 0 .75rem 1.25rem; }
+  nav { display: grid; gap: .25rem; }
+  nav a { color: inherit; text-decoration: none; padding: .6rem .75rem; border-radius: 8px; display: flex; justify-content: space-between; }
+  nav a:hover { background: #ffffff0d; color: #fff; }
+  nav a[aria-current] { background: #ffffff1a; color: #fff; font-weight: 600; }
+  .side-end { margin-top: auto; padding: .75rem; display: grid; gap: .25rem; font-size: .875rem; overflow-wrap: anywhere; }
+  .side-end [data-state] { color: #fff; }
+
+  main { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  #load-error { padding: .75rem 2rem; background: var(--card); border-bottom: 1px solid var(--line); }
+  .view { grid-row: 2; min-height: 0; padding: 1.75rem 2rem 2rem; display: flex; flex-direction: column; gap: 1.25rem; }
+  .top { display: flex; gap: 1rem; align-items: start; justify-content: space-between; }
+  .top p { max-width: 62ch; margin-top: .25rem; }
+  .top button { flex: none; }
+  h1:focus { outline: none; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .panel { overflow: auto; min-height: 0; }
+  .empty { padding: 3rem 1.5rem; text-align: center; color: var(--soft); }
+  table { width: 100%; border-collapse: collapse; }
+  th { position: sticky; top: 0; background: var(--card); text-align: left; font-size: .875rem; font-weight: 500; color: var(--soft); box-shadow: inset 0 -1px var(--line); }
+  th, td { padding: .7rem 1.25rem; white-space: nowrap; }
+  td { border-top: 1px solid var(--line); }
+  tbody tr:first-child td { border-top: 0; }
+  thead td { position: sticky; top: 0; background: var(--card); border: 0; box-shadow: inset 0 -1px var(--line); }
+  td:has(button) { text-align: right; padding-block: .45rem; position: sticky; right: 0; background: var(--card); }
+
+  .state { display: inline-flex; align-items: center; gap: .5em; font-weight: 600; }
+  .state::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: currentColor; flex: none; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+
+  button, input, select { font: inherit; color: var(--ink); min-height: 2.5rem; border-radius: 8px; border: 1px solid var(--field); background: var(--card); padding: .4rem .9rem; }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover { background: var(--well); }
+  button:disabled { opacity: .55; cursor: default; }
+  .primary, .primary:hover { background: var(--ink); border-color: var(--ink); color: var(--on); }
+  .danger { color: var(--bad); }
+  td button { min-height: 2.25rem; padding: .2rem .8rem; }
+  input, select { width: 100%; background: var(--well); }
+  input[type="checkbox"] { width: 1.15rem; height: 1.15rem; min-height: 0; accent-color: var(--pick); margin: 0; }
+  :focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
+
+  .home { padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  .home .state { font-size: 1.25rem; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .facts a { padding: 1rem 1.5rem; color: inherit; text-decoration: none; border-left: 1px solid var(--line); }
+  .facts a:first-child { border: 0; }
+  .facts a:hover span { text-decoration: underline; }
+  .facts strong { display: block; font-size: 1.5rem; line-height: 1.3; }
+  .recent { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+  .recent header { padding: 1rem 1.25rem .5rem; display: flex; justify-content: space-between; }
+  a { color: var(--pick); }
+
+  .filters { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .filters button { min-height: 2.25rem; padding: .2rem .9rem; font-weight: 500; }
+  .filters [aria-pressed="true"] { background: var(--ink); color: var(--on); border-color: var(--ink); }
+
+  dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.5rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: #0008; }
+  dialog form, dialog > div { display: grid; gap: 1rem; }
+  dialog h2 { font-size: 1.25rem; }
+  dialog label { display: grid; gap: .3rem; font-weight: 500; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  legend { padding: 0; font-weight: 500; }
+  fieldset label { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; font-weight: 400; overflow-wrap: anywhere; }
+  .actions { display: flex; justify-content: end; gap: .6rem; margin-top: .25rem; }
+  .with-button { display: flex; gap: .5rem; }
+  .with-button button { flex: none; }
+  .secret { background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1rem; overflow-wrap: anywhere; }
+
+  #toast { position: fixed; right: 1.5rem; bottom: 1.5rem; padding: .8rem 1.2rem; border-radius: 10px; background: var(--ink); color: var(--on); font-weight: 500; }
+
+  @media (max-width: 47rem) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    main { grid-row: 1; }
+    aside { grid-row: 2; padding: .35rem .35rem max(.35rem, env(safe-area-inset-bottom)); }
+    .brand, .side-end, nav .count { display: none; }
+    nav { grid-template-columns: repeat(5, 1fr); }
+    nav a { justify-content: center; padding: .7rem .1rem; font-size: .875rem; }
+    .view { padding: 1.25rem 1rem 1rem; gap: 1rem; }
+    .top { flex-wrap: wrap; }
+    .home, .facts a { padding: .9rem 1rem; }
+    .facts span { font-size: .875rem; }
+    th, td { padding-inline: 1rem; }
+    #toast { left: 1rem; right: 1rem; bottom: 5rem; }
+  }
 </style>
 </head>
 <body>
+<aside>
+  <div class="brand">OSapi</div>
+  <nav aria-label="Manager">
+    <a href="#overview">Overview</a>
+    <a href="#services">Services <span class="count" id="n-keys"></span></a>
+    <a href="#ips">IPs <span class="count" id="n-ips"></span></a>
+    <a href="#routes">Routes <span class="count" id="n-routes"></span></a>
+    <a href="#activity">Activity</a>
+  </nav>
+  <div class="side-end">
+    <span class="state" id="side-home">Checking home</span>
+    <span id="user"></span>
+  </div>
+</aside>
+
 <main>
-  <header><h1>API Gateway</h1><span class="muted" id="user"></span></header>
   <p class="error" id="load-error" role="alert" hidden></p>
 
-  <section>
-    <p id="home" role="status">Checking home server...</p>
-    <small id="home-detail"></small>
-  </section>
-
-  <section>
-    <h2>Service keys</h2>
-    <p class="muted">For programs that call your API. They send the key in the <code>X-Gateway-Key</code> header.</p>
-    <div id="new-key" role="status" hidden>
-      <p>Copy this key now. It will not be shown again.</p>
-      <code id="new-key-value"></code><br>
-      <button type="button" id="copy-key">Copy key</button>
-      <button type="button" id="hide-key">Done</button>
+  <section class="view" id="overview" hidden>
+    <div class="top"><h1 tabindex="-1">Overview</h1></div>
+    <div class="card home">
+      <div role="status"><span class="state" id="home">Checking home server</span><p class="soft" id="home-detail"></p></div>
+      <button type="button" id="check-home">Check again</button>
     </div>
-    <form id="key-form">
-      <label>Name <input name="name" maxlength="60" required placeholder="Discord bot"></label>
-      <fieldset><legend>Limit to routes (none selected means every route)</legend><div id="key-paths"></div></fieldset>
-      <button type="submit">Create key</button>
-    </form>
-    <p class="error" role="alert" hidden></p>
-    <div class="scroll"><table id="keys"></table></div>
+    <div class="card facts">
+      <a href="#services"><strong id="f-keys">0</strong><span>Services with a key</span></a>
+      <a href="#ips"><strong id="f-ips">0</strong><span>Allowed IPs</span></a>
+      <a href="#routes"><strong id="f-public">0</strong><span>Routes open to anyone</span></a>
+    </div>
+    <div class="card recent">
+      <header><h2>Latest problems</h2><a href="#activity">See all</a></header>
+      <div class="panel" id="recent-table"></div>
+    </div>
   </section>
 
-  <section>
-    <h2>Allowed IPs</h2>
-    <p class="muted">These can use <code>private</code> routes without a key. Everyone behind the same address gets in, so prefer keys for services.</p>
-    <form id="ip-form">
-      <label>Address or range <input name="range" maxlength="60" required placeholder="203.0.113.7"></label>
-      <label>Label <input name="label" maxlength="60" required placeholder="Office"></label>
-      <label>Allow for <select name="days">
-        <option value="1">1 day</option><option value="7">7 days</option>
-        <option value="30" selected>30 days</option><option value="365">1 year</option><option value="">Until removed</option>
-      </select></label>
-      <button type="submit">Allow address</button>
-      <button type="button" id="use-my-ip" hidden>Use my address</button>
-    </form>
-    <p class="error" role="alert" hidden></p>
-    <div class="scroll"><table id="ips"></table></div>
+  <section class="view" id="services" hidden>
+    <div class="top">
+      <div><h1 tabindex="-1">Services</h1><p class="soft">Programs that call your API. Each one gets its own key, so you can cut off one without touching the rest.</p></div>
+      <button type="button" class="primary" data-open="key-dialog">Add service</button>
+    </div>
+    <div class="card panel" id="keys-table"></div>
   </section>
 
-  <section>
-    <h2>Routes</h2>
-    <p class="muted">Set in <code>gateway.config.ts</code>. Change them there and deploy.</p>
-    <div class="scroll"><table id="routes"></table></div>
+  <section class="view" id="ips" hidden>
+    <div class="top">
+      <div><h1 tabindex="-1">Allowed IPs</h1><p class="soft">These can use private routes without a key. Everyone behind the same address gets in, so use keys for services.</p></div>
+      <button type="button" class="primary" data-open="ip-dialog">Allow an IP</button>
+    </div>
+    <div class="card panel" id="ips-table"></div>
   </section>
 
-  <section>
-    <h2>Recent problems</h2>
-    <p class="muted">Blocked calls and home server failures. During a flood only some are recorded.</p>
-    <div class="scroll"><table id="events"></table></div>
+  <section class="view" id="routes" hidden>
+    <div class="top"><div><h1 tabindex="-1">Routes</h1><p class="soft">What can reach your home server. Change these in <code>gateway.config.ts</code>, then deploy.</p></div></div>
+    <div class="card panel" id="routes-table"></div>
+  </section>
+
+  <section class="view" id="activity" hidden>
+    <div class="top"><div><h1 tabindex="-1">Activity</h1><p class="soft">Blocked calls and home server problems, newest first. During a flood only some are recorded.</p></div></div>
+    <div class="filters" role="group" aria-label="Show">
+      <button type="button" data-filter="" aria-pressed="true">All</button>
+      <button type="button" data-filter="access_denied" aria-pressed="false">Blocked</button>
+      <button type="button" data-filter="home" aria-pressed="false">Home problems</button>
+    </div>
+    <div class="card panel" id="events-table"></div>
   </section>
 </main>
+
+<dialog id="key-dialog" aria-labelledby="key-title">
+  <form>
+    <h2 id="key-title">Add a service</h2>
+    <label>Name <input name="name" maxlength="60" required placeholder="Discord bot" autocomplete="off"></label>
+    <fieldset id="key-routes"><legend>Routes it can use</legend>
+      <label><input type="checkbox" id="every-route" checked> Every route, including ones added later</label>
+      <div id="key-paths" hidden></div>
+    </fieldset>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Create key</button></div>
+  </form>
+</dialog>
+
+<dialog id="secret-dialog" aria-labelledby="secret-title">
+  <div>
+    <h2 id="secret-title">Copy the key now</h2>
+    <p>It will not be shown again. The service sends it in this header:</p>
+    <p class="secret"><code>X-OSapi-Key: <span id="secret"></span></code></p>
+    <div class="actions"><button type="button" id="copy-key">Copy key</button><button type="button" class="primary" data-close>Done</button></div>
+  </div>
+</dialog>
+
+<dialog id="ip-dialog" aria-labelledby="ip-title">
+  <form>
+    <h2 id="ip-title">Allow an IP</h2>
+    <label for="range">Address or range</label>
+    <div class="with-button"><input id="range" name="range" maxlength="60" required placeholder="203.0.113.7" autocomplete="off"><button type="button" id="use-my-ip" hidden>Use mine</button></div>
+    <label>Label <input name="label" maxlength="60" required placeholder="Office" autocomplete="off"></label>
+    <label>Allow for <select name="days">
+      <option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option>
+      <option value="365">1 year</option><option value="">Until I remove it</option>
+    </select></label>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Allow</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <div>
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <p class="error" role="alert" id="confirm-error" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="button" class="danger" id="confirm-yes"></button></div>
+  </div>
+</dialog>
+
+<p id="toast" role="status" hidden></p>
+
 <script type="module" nonce="__NONCE__">
   const $ = (id) => document.getElementById(id);
-  const PROBLEMS = { access_denied: "Blocked", home_offline: "Home offline", home_auth_failed: "Home rejected the gateway's token" };
+  const PROBLEMS = { access_denied: "Blocked", home_offline: "Home offline", home_auth_failed: "Home rejected the token" };
   const HOME = {
     online: "Home server is online",
     home_offline: "Home server is offline",
     home_auth_failed: "Home rejected the gateway's token",
     gateway_misconfigured: "Gateway is not set up yet",
   };
-  let myIp = null;
+  const ACCESS = { public: ["Anyone", "warn"], private: ["Allowed IP or key", "good"], key: ["Key only", "good"] };
+  const VIEWS = ["overview", "services", "ips", "routes", "activity"];
+  let state;
+  let filter = "";
 
   function el(tag, content, props = {}) {
     const node = Object.assign(document.createElement(tag), props);
@@ -130,16 +254,18 @@
     ? new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : empty;
 
   function table(id, headings, rows, empty) {
-    if (rows.length === 0) return $(id).replaceChildren(el("caption", empty, { className: "muted" }));
+    if (rows.length === 0) return $(id).replaceChildren(el("p", empty, { className: "empty" }));
     const head = document.createElement("tr");
-    head.append(...headings.map((h) => el("th", h, { scope: "col" })));
+    head.append(...headings.map((h) => (h ? el("th", h, { scope: "col" }) : document.createElement("td"))));
     const body = document.createElement("tbody");
     body.append(...rows.map((cells) => {
       const row = document.createElement("tr");
       row.append(...cells.map((c) => el("td", c)));
       return row;
     }));
-    $(id).replaceChildren(el("thead", head), body);
+    const node = el("table", el("thead", head));
+    node.append(body);
+    $(id).replaceChildren(node);
   }
 
   async function api(path, method = "GET", body) {
@@ -154,69 +280,130 @@
     return data;
   }
 
-  function removeButton(text, question, path) {
-    const button = el("button", text, { type: "button", className: "danger" });
-    button.addEventListener("click", async () => {
-      if (!confirm(question)) return;
-      button.disabled = true;
-      try { await api(path, "DELETE"); } catch (error) { alert(error.message); }
-      refresh();
+  let toastTimer;
+  function toast(text) {
+    $("toast").textContent = text;
+    $("toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $("toast").hidden = true; }, 4000);
+  }
+
+  function removeButton(label, name, title, text, path, done) {
+    const button = el("button", label, { type: "button", className: "danger", ariaLabel: `${label} ${name}` });
+    button.addEventListener("click", () => {
+      $("confirm-title").textContent = title;
+      $("confirm-text").textContent = text;
+      $("confirm-error").hidden = true;
+      $("confirm-yes").textContent = label;
+      $("confirm-yes").disabled = false;
+      $("confirm-yes").onclick = async () => {
+        $("confirm-yes").disabled = true;
+        try {
+          await api(path, "DELETE");
+          $("confirm-dialog").close();
+          toast(done);
+          await refresh();
+        } catch (error) {
+          $("confirm-error").textContent = error.message;
+          $("confirm-error").hidden = false;
+          $("confirm-yes").disabled = false;
+        }
+      };
+      $("confirm-dialog").showModal();
     });
     return button;
   }
 
+  const eventRow = (e) => [
+    when(e.at), el("span", PROBLEMS[e.kind] ?? e.kind, { className: e.kind === "access_denied" ? "" : "bad" }),
+    code(e.method + " " + e.path), code(e.ip ?? "unknown"),
+  ];
+  const EVENT_HEADINGS = ["When", "Problem", "Request", "From"];
+
+  function renderEvents() {
+    const rows = state.events.filter((e) => !filter || e.kind.startsWith(filter)).map(eventRow);
+    table("events-table", EVENT_HEADINGS, rows, filter ? "Nothing of this kind." : "No problems recorded.");
+  }
+
   async function refresh() {
-    const error = $("load-error");
     try {
-      const s = await api("state");
-      error.hidden = true;
-      myIp = s.yourIp;
-      $("use-my-ip").hidden = !myIp;
-      $("user").textContent = "Signed in as " + s.user;
-
-      const checked = new Set([...document.querySelectorAll("#key-paths input:checked")].map((i) => i.value));
-      const limited = [...new Set(s.routes.filter((r) => r.access !== "public").map((r) => r.path))];
-      $("key-paths").closest("fieldset").hidden = limited.length === 0;
-      $("key-paths").replaceChildren(...limited.map((path) => {
-        const label = el("label", el("input", "", { type: "checkbox", value: path, checked: checked.has(path) }));
-        label.append(code(path));
-        return label;
-      }));
-
-      table("keys", ["Name", "Routes", "Created", "Last used", ""], s.keys.map((k) => [
-        k.name, k.paths.length ? code(k.paths.join(", ")) : "Every route", when(k.created_at), when(k.last_used_at, "Never"),
-        removeButton("Revoke", `Revoke "${k.name}"? Anything using it stops working right away.`, "keys/" + k.id),
-      ]), "No keys yet.");
-      table("ips", ["Address", "Label", "Allowed until", ""], s.ips.map((i) => [
-        code(i.range), i.label,
-        i.expires_at && i.expires_at * 1000 < Date.now() ? "Expired" : when(i.expires_at, "Until removed"),
-        removeButton("Remove", `Stop allowing ${i.range}?`, "ips/" + i.id),
-      ]), "No addresses allowed yet.");
-      table("routes", ["Path", "Methods", "Access"], s.routes.map((r) => [code(r.path), r.methods.join(", "), r.access]), "No routes.");
-      table("events", ["When", "Problem", "Request", "From"], s.events.map((e) => [
-        when(e.at), PROBLEMS[e.kind] ?? e.kind, code(e.method + " " + e.path), code(e.ip ?? "unknown"),
-      ]), "Nothing yet.");
-    } catch (e) {
-      error.textContent = e.message;
-      error.hidden = false;
+      state = await api("state");
+      $("load-error").hidden = true;
+    } catch (error) {
+      $("load-error").textContent = error.message;
+      $("load-error").hidden = false;
+      return;
     }
+    const { keys, ips, routes, events } = state;
+    const expired = (i) => i.expires_at !== null && i.expires_at * 1000 < Date.now();
+    const activeIps = ips.filter((i) => !expired(i)).length;
+    $("user").textContent = state.user;
+    $("use-my-ip").hidden = !state.yourIp;
+    $("n-keys").textContent = $("f-keys").textContent = keys.length;
+    $("n-ips").textContent = $("f-ips").textContent = activeIps;
+    $("n-routes").textContent = routes.length;
+    $("f-public").textContent = routes.filter((r) => r.access === "public").length;
+
+    table("recent-table", EVENT_HEADINGS, events.slice(0, 5).map(eventRow), "No problems recorded.");
+    renderEvents();
+    table("keys-table", ["Service", "Routes", "Last used", "Added", ""], keys.map((k) => [
+      k.name, k.paths.length ? code(k.paths.join(", ")) : "Every route", when(k.last_used_at, "Never"), when(k.created_at),
+      removeButton("Revoke", k.name, `Revoke ${k.name}?`, "Its key stops working right away and cannot be restored.", "keys/" + k.id, "Key revoked"),
+    ]), "No services yet. Add one to get its key.");
+    table("ips-table", ["Address", "Label", "Allowed until", ""], ips.map((i) => [
+      code(i.range), i.label, expired(i) ? el("span", "Expired", { className: "warn" }) : when(i.expires_at, "You remove it"),
+      removeButton("Remove", i.range, `Remove ${i.range}?`, "Calls from this address will need a key.", "ips/" + i.id, "IP removed"),
+    ]), "No IPs allowed. Private routes need a key.");
+    table("routes-table", ["Path", "Methods", "Who can call it"], routes.map((r) => {
+      const [text, className] = ACCESS[r.access];
+      return [code(r.path), r.methods.join(", "), el("span", text, { className: "state " + className })];
+    }), "No routes. Nothing can reach home.");
+
+    const limited = [...new Set(routes.filter((r) => r.access !== "public").map((r) => r.path))];
+    $("key-routes").hidden = limited.length === 0;
+    $("key-paths").replaceChildren(...limited.map((path) => {
+      const label = el("label", el("input", "", { type: "checkbox", value: path }));
+      label.append(code(path));
+      return label;
+    }));
   }
 
   async function checkHome() {
+    let ok = false, title = "Could not check the home server", detail = "";
+    $("check-home").disabled = true;
     try {
       const h = await api("home");
-      $("home").textContent = HOME[h.state] ?? h.state;
-      $("home").dataset.state = h.state === "online" ? "online" : "bad";
-      $("home-detail").textContent = h.state === "online" ? `Answered in ${h.ms} ms with HTTP ${h.status}.`
-          + (h.status === 401 || h.status === 403 ? " If calls fail, check the service token." : "") : "";
-    } catch (e) {
-      $("home").textContent = "Could not check the home server";
-      $("home").dataset.state = "bad";
-    }
+      ok = h.state === "online";
+      title = HOME[h.state] ?? h.state;
+      detail = ok ? `Answered in ${h.ms} ms.`
+        : { home_offline: "Check the server, your API and the tunnel.", home_auth_failed: "Check the service token and its policy.",
+            gateway_misconfigured: "Check HOME_ORIGIN and the two Access secrets." }[h.state] ?? "";
+      if (ok && (h.status === 401 || h.status === 403)) detail += ` It replied with ${h.status}, so check the service token if calls fail.`;
+    } catch { /* The title already says it. */ }
+    $("check-home").disabled = false;
+    $("home").textContent = title;
+    $("home").className = "state " + (ok ? "good" : "bad");
+    $("home").dataset.state = $("side-home").dataset.state = ok ? "online" : "bad";
+    $("side-home").textContent = ok ? "Home online" : "Home problem";
+    $("home-detail").textContent = detail;
   }
 
-  function onSubmit(form, send) {
-    const error = form.nextElementSibling;
+  function show(moveFocus) {
+    const name = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : VIEWS[0];
+    for (const id of VIEWS) $(id).hidden = id !== name;
+    for (const link of document.querySelectorAll("nav a")) {
+      if (link.hash === "#" + name) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    const heading = $(name).querySelector("h1");
+    document.title = heading.textContent + " - OSapi";
+    if (moveFocus) heading.focus({ preventScroll: true });
+  }
+
+  function onSubmit(dialog, send) {
+    const form = dialog.querySelector("form");
+    const error = form.querySelector(".error");
+    form.addEventListener("input", () => { error.hidden = true; });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const button = form.querySelector("[type=submit]");
@@ -224,7 +411,7 @@
       error.hidden = true;
       try {
         await send(new FormData(form));
-        form.reset();
+        dialog.close();
         await refresh();
       } catch (e) {
         error.textContent = e.message;
@@ -235,34 +422,59 @@
     });
   }
 
-  onSubmit($("key-form"), async (data) => {
-    const paths = [...document.querySelectorAll("#key-paths input:checked")].map((i) => i.value);
-    const { key } = await api("keys", "POST", { name: data.get("name"), paths });
-    $("new-key-value").textContent = key;
+  onSubmit($("key-dialog"), async (data) => {
+    const picked = [...$("key-paths").querySelectorAll("input:checked")].map((i) => i.value);
+    // An empty list means every route, so it must never be sent by accident.
+    if (!$("every-route").checked && picked.length === 0) throw new Error("Choose at least one route.");
+    const { key } = await api("keys", "POST", { name: data.get("name"), paths: $("every-route").checked ? [] : picked });
+    $("secret").textContent = key;
     $("copy-key").textContent = "Copy key";
-    $("new-key").hidden = false;
+    $("secret-dialog").showModal();
   });
-  onSubmit($("ip-form"), (data) => api("ips", "POST", {
-    range: data.get("range"), label: data.get("label"), days: data.get("days") ? Number(data.get("days")) : null,
-  }));
+  onSubmit($("ip-dialog"), async (data) => {
+    await api("ips", "POST", {
+      range: data.get("range"), label: data.get("label"), days: data.get("days") ? Number(data.get("days")) : null,
+    });
+    toast("IP allowed");
+  });
 
+  for (const button of document.querySelectorAll("[data-open]")) {
+    button.addEventListener("click", () => {
+      const dialog = $(button.dataset.open);
+      dialog.querySelector("form").reset();
+      dialog.querySelector(".error").hidden = true;
+      $("key-paths").hidden = true;
+      dialog.showModal();
+    });
+  }
+  for (const button of document.querySelectorAll("[data-close]")) {
+    button.addEventListener("click", () => button.closest("dialog").close());
+  }
+  for (const button of document.querySelectorAll("[data-filter]")) {
+    button.addEventListener("click", () => {
+      filter = button.dataset.filter;
+      for (const b of document.querySelectorAll("[data-filter]")) b.setAttribute("aria-pressed", String(b === button));
+      if (state) renderEvents();
+    });
+  }
+  $("every-route").addEventListener("change", (event) => { $("key-paths").hidden = event.target.checked; });
+  $("use-my-ip").addEventListener("click", () => { $("range").value = state.yourIp; });
+  $("secret-dialog").addEventListener("close", () => { $("secret").textContent = ""; });
   $("copy-key").addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText($("new-key-value").textContent);
+      await navigator.clipboard.writeText($("secret").textContent);
       $("copy-key").textContent = "Copied";
     } catch {
-      getSelection().selectAllChildren($("new-key-value"));
+      getSelection().selectAllChildren($("secret"));
     }
   });
-  $("hide-key").addEventListener("click", () => {
-    $("new-key-value").textContent = "";
-    $("new-key").hidden = true;
-  });
-  $("use-my-ip").addEventListener("click", () => { $("ip-form").elements.range.value = myIp; });
+  $("check-home").addEventListener("click", checkHome);
+  addEventListener("hashchange", () => { show(true); refresh(); });
 
+  show(false);
   refresh();
   checkHome();
-  setInterval(() => { if (!document.hidden) checkHome(); }, 60_000);
+  setInterval(() => { if (!document.hidden) { checkHome(); if (!document.querySelector("dialog[open]")) refresh(); } }, 60_000);
 </script>
 </body>
 </html>

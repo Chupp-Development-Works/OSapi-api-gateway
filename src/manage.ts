@@ -52,7 +52,7 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, user: strin
   const [keys, ips, events] = await env.DB.batch([
     env.DB.prepare("SELECT id, name, paths, created_at, last_used_at FROM service_keys ORDER BY created_at DESC"),
     env.DB.prepare("SELECT id, range, label, created_at, expires_at FROM allowed_ips ORDER BY created_at DESC"),
-    env.DB.prepare("SELECT at, kind, method, path, ip FROM events ORDER BY id DESC LIMIT 50"),
+    env.DB.prepare("SELECT at, kind, method, path, ip FROM events ORDER BY id DESC LIMIT 200"),
   ]);
   return json({
     user,

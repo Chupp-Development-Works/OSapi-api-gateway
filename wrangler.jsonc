@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "api-gateway",
+  "name": "osapi",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   // Only the hostnames below may reach the gateway.
@@ -18,7 +18,7 @@
     "run_worker_first": true
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "api-gateway", "database_id": "REPLACE_WITH_YOUR_DATABASE_ID" }
+    { "binding": "DB", "database_name": "osapi", "database_id": "REPLACE_WITH_YOUR_DATABASE_ID" }
   ],
   "vars": {
     // Public hostname of your tunnel. No path, no trailing slash.

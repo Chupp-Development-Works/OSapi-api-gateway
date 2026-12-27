@@ -68,7 +68,7 @@ test("without a key or allowed IP only public routes open", async () => {
   assert.equal((await call("/api/open")).status, 200);
   for (const path of ["/api/secret", "/api/other"]) {
     forwarded = undefined;
-    assert.equal((await call(path, { "cf-connecting-ip": "1.2.3.4", "x-gateway-key": "agw_nope" })).status, 403);
+    assert.equal((await call(path, { "cf-connecting-ip": "1.2.3.4", "x-osapi-key": "osapi_nope" })).status, 403);
     assert.equal(forwarded, undefined, "must not reach home");
   }
   const events = db.sqlite.prepare("SELECT kind, path, ip FROM events").all();
@@ -78,20 +78,20 @@ test("without a key or allowed IP only public routes open", async () => {
 
 test("a key works, never reaches home, and stops after it is revoked", async () => {
   const key = await newKey();
-  assert.equal((await call("/api/secret", { "x-gateway-key": key, "x-gateway-client": "forged" })).status, 200);
-  assert.equal(forwarded!.get("x-gateway-key"), null);
-  assert.match(forwarded!.get("x-gateway-client")!, /^key:/);
+  assert.equal((await call("/api/secret", { "x-osapi-key": key, "x-osapi-client": "forged" })).status, 200);
+  assert.equal(forwarded!.get("x-osapi-key"), null);
+  assert.match(forwarded!.get("x-osapi-client")!, /^key:/);
   const row = db.sqlite.prepare("SELECT * FROM service_keys").get() as { id: string; hash: string; last_used_at: number };
   assert.ok(!JSON.stringify(row).includes(key), "the key itself must not be stored");
   assert.ok(row.last_used_at > 0);
   assert.equal((await manage("DELETE", `/api/keys/${row.id}`)).status, 200);
-  assert.equal((await call("/api/secret", { "x-gateway-key": key })).status, 403);
+  assert.equal((await call("/api/secret", { "x-osapi-key": key })).status, 403);
 });
 
 test("a limited key only opens its routes", async () => {
   const key = await newKey(["/api/secret"]);
-  assert.equal((await call("/api/secret", { "x-gateway-key": key })).status, 200);
-  assert.equal((await call("/api/other", { "x-gateway-key": key })).status, 403);
+  assert.equal((await call("/api/secret", { "x-osapi-key": key })).status, 200);
+  assert.equal((await call("/api/other", { "x-osapi-key": key })).status, 403);
 });
 
 test("an allowed IP opens private routes, not key routes, until it expires", async () => {

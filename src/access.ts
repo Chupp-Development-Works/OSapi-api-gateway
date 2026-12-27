@@ -1,7 +1,7 @@
 import type { Route } from "./config.ts";
 import { ipInRange } from "./ip.ts";
 
-const KEY_PREFIX = "agw_";
+const KEY_PREFIX = "osapi_";
 const LAST_USED_RESOLUTION = 3600;
 
 export const now = () => Math.floor(Date.now() / 1000);
@@ -27,7 +27,7 @@ export async function authorize(
   const access = route.access ?? "private";
   if (access === "public") return "public";
 
-  const key = request.headers.get("x-gateway-key");
+  const key = request.headers.get("x-osapi-key");
   if (key?.startsWith(KEY_PREFIX)) {
     const row = await db
       .prepare("SELECT id, paths, last_used_at FROM service_keys WHERE hash = ?")
