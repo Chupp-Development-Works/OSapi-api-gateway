@@ -38,8 +38,8 @@ and changes nothing outside it.
     cp .dev.vars.example .dev.vars
     npm run db:local
 
-**Download**: get the ZIP from the [latest release](https://github.com/Chupp-Development-Works/OSapi-api-gateway/releases/latest), unpack it, and
-run the last three commands above inside the folder.
+**Download**: get the [ZIP](https://github.com/Chupp-Development-Works/OSapi-api-gateway/archive/refs/heads/main.zip), unpack it, and run the
+last three commands above inside the folder.
 
 Then start it. In PowerShell, use `npm.cmd` instead of `npm` if Windows blocks scripts.
 
