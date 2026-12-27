@@ -1,7 +1,17 @@
 export interface Env {
+  DB: D1Database;
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   HOME_ORIGIN: string;
   ACCESS_CLIENT_ID?: string;
   ACCESS_CLIENT_SECRET?: string;
+  MANAGE_HOST?: string;
+  MANAGE_TEAM?: string;
+  MANAGE_AUD?: string;
+}
+
+export interface ProxyResult {
+  response: Response;
+  problem?: "home_offline" | "home_auth_failed";
 }
 
 const HOP_BY_HOP = [
@@ -14,9 +24,14 @@ const OFFLINE_STATUSES = new Set([502, 504, 520, 521, 522, 523, 524, 530]);
 
 const CLOUDFLARE_COOKIE = /^\s*(?:cf_|__cf)/i;
 
-export async function proxyToHome(request: Request, env: Env, timeoutMs: number): Promise<Response> {
+export async function proxyToHome(
+  request: Request,
+  env: Env,
+  timeoutMs: number,
+  caller: string,
+): Promise<ProxyResult> {
   const origin = parseOrigin(env);
-  if (!origin) return gatewayError(500, "gateway_misconfigured");
+  if (!origin) return { response: gatewayError(500, "gateway_misconfigured") };
 
   const incoming = new URL(request.url);
   // Assign the parts instead of resolving a relative URL: a path such as
@@ -33,7 +48,7 @@ export async function proxyToHome(request: Request, env: Env, timeoutMs: number)
   try {
     response = await fetch(target, {
       method: request.method,
-      headers: requestHeaders(request, incoming, env),
+      headers: requestHeaders(request, incoming, env, caller),
       body: request.body,
       duplex: "half", // Required by Node when the body is a stream.
       redirect: "manual",
@@ -70,7 +85,7 @@ export async function proxyToHome(request: Request, env: Env, timeoutMs: number)
     if (to?.hostname.endsWith(".cloudflareaccess.com")) {
       console.error("Access sent a login redirect: check the service token and Service Auth policy");
       await response.body?.cancel();
-      return gatewayError(502, "home_auth_failed");
+      return { response: gatewayError(502, "home_auth_failed"), problem: "home_auth_failed" };
     }
     // Keep visitors on the gateway instead of sending them to the tunnel hostname.
     if (to?.host === target.host) {
@@ -78,11 +93,13 @@ export async function proxyToHome(request: Request, env: Env, timeoutMs: number)
     }
   }
 
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  return {
+    response: new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    }),
+  };
 }
 
 function parseOrigin(env: Env): URL | null {
@@ -104,11 +121,11 @@ function parseOrigin(env: Env): URL | null {
   return origin;
 }
 
-function requestHeaders(request: Request, incoming: URL, env: Env): Headers {
+function requestHeaders(request: Request, incoming: URL, env: Env, caller: string): Headers {
   const headers = new Headers(request.headers);
   for (const name of [...headers.keys()]) {
     // Visitors must not be able to forge anything home trusts.
-    if (name.startsWith("cf-access-") || name.startsWith("x-forwarded-")) headers.delete(name);
+    if (/^(?:cf-access-|x-forwarded-|x-gateway-)/.test(name)) headers.delete(name);
   }
   for (const name of [...HOP_BY_HOP, "host", "forwarded", "x-real-ip"]) headers.delete(name);
 
@@ -120,6 +137,7 @@ function requestHeaders(request: Request, incoming: URL, env: Env): Headers {
 
   const ip = request.headers.get("cf-connecting-ip");
   if (ip) headers.set("x-forwarded-for", ip);
+  headers.set("x-gateway-client", caller);
   headers.set("x-forwarded-host", incoming.host);
   headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
 
@@ -130,8 +148,8 @@ function requestHeaders(request: Request, incoming: URL, env: Env): Headers {
   return headers;
 }
 
-function homeOffline(): Response {
-  return gatewayError(503, "home_offline", { "retry-after": "30" });
+function homeOffline(): ProxyResult {
+  return { response: gatewayError(503, "home_offline", { "retry-after": "30" }), problem: "home_offline" };
 }
 
 export function gatewayError(status: number, error: string, headers: Record<string, string> = {}): Response {

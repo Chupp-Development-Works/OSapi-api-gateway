@@ -3,16 +3,18 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { defineConfig } from "../src/config.ts";
-import { handle } from "../src/index.ts";
+import { handleGateway } from "../src/gateway.ts";
 import { matchRoute } from "../src/router.ts";
+
+const handle = (req: Request, env: never, config: typeof cfg) => handleGateway(req, env, config, () => {});
 
 const cfg = defineConfig({
   timeoutMs: 300,
   routes: [
-    { path: "/api/posts", methods: ["GET", "POST"] },
-    { path: "/api/posts/:id", methods: ["GET"] },
-    { path: "/api/files/*", methods: ["GET"] },
-    { path: "/*", methods: ["DELETE"] },
+    { path: "/api/posts", methods: ["GET", "POST"], access: "public" },
+    { path: "/api/posts/:id", methods: ["GET"], access: "public" },
+    { path: "/api/files/*", methods: ["GET"], access: "public" },
+    { path: "/*", methods: ["DELETE"], access: "public" },
   ],
 });
 
@@ -111,7 +113,7 @@ test("home down, tunnel down and slow home all report home_offline", async () =>
   await offline(await call("/api/posts"));
   reply = () => {};
   await offline(await call("/api/posts"));
-  await offline(await handle(new Request("https://site.test/api/posts"), { ...env, HOME_ORIGIN: "http://127.0.0.1:1" }, cfg));
+  await offline(await handle(new Request("https://site.test/api/posts"), { ...env, HOME_ORIGIN: "http://127.0.0.1:1" } as never, cfg));
 });
 
 test("app errors pass through, and slow bodies outlive the timeout", async () => {

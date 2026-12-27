@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Gateway manager</title>
+<style nonce="__NONCE__">
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f6f5, #121615); --panel: light-dark(#fff, #1a201e);
+    --text: light-dark(#17211e, #e4ebe8); --muted: light-dark(#5a6863, #9aaaa4);
+    --line: light-dark(#d5dcd9, #303936); --accent: light-dark(#0b6b57, #6fd0b8);
+    --on-accent: light-dark(#fff, #0c1a16); --bad: light-dark(#a92c1c, #ff9c8a);
+    font: 16px/1.5 system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  header { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1.125rem; margin: 0; }
+  .muted, th, small { color: var(--muted); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; margin-top: 1rem; }
+  section > p { margin: .25rem 0 1rem; max-width: 65ch; }
+  #home { font-size: 1.125rem; font-weight: 600; margin: 0; }
+  #home[data-state="online"] { color: var(--accent); }
+  #home[data-state="bad"], .error { color: var(--bad); }
+  form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; padding-bottom: 1rem; }
+  label { display: grid; gap: .25rem; font-size: .875rem; }
+  fieldset { border: 0; padding: 0; margin: 0; flex-basis: 100%; }
+  legend { font-size: .875rem; padding: 0; }
+  fieldset label { display: inline-flex; align-items: center; margin: .25rem 1rem 0 0; }
+  input, select, button { font: inherit; color: inherit; min-height: 2.5rem; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  input[type="checkbox"] { min-height: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+  button { cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  button[type="submit"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.danger { color: var(--bad); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
+  th { text-align: left; font-weight: 500; font-size: .875rem; }
+  th, td { padding: .5rem .75rem .5rem 0; border-top: 1px solid var(--line); vertical-align: middle; }
+  td, th { white-space: nowrap; }
+  td code { overflow-wrap: normal; }
+  td:last-child:has(button) { text-align: right; padding-right: 0; }
+  code { font: .875rem ui-monospace, monospace; overflow-wrap: anywhere; }
+  #new-key { border: 1px solid var(--accent); border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+  #new-key p { margin: 0 0 .5rem; }
+  #new-key button { margin-top: .75rem; }
+  .error { margin: 0 0 1rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>API Gateway</h1><span class="muted" id="user"></span></header>
+  <p class="error" id="load-error" role="alert" hidden></p>
+
+  <section>
+    <p id="home" role="status">Checking home server...</p>
+    <small id="home-detail"></small>
+  </section>
+
+  <section>
+    <h2>Service keys</h2>
+    <p class="muted">For programs that call your API. They send the key in the <code>X-Gateway-Key</code> header.</p>
+    <div id="new-key" role="status" hidden>
+      <p>Copy this key now. It will not be shown again.</p>
+      <code id="new-key-value"></code><br>
+      <button type="button" id="copy-key">Copy key</button>
+      <button type="button" id="hide-key">Done</button>
+    </div>
+    <form id="key-form">
+      <label>Name <input name="name" maxlength="60" required placeholder="Discord bot"></label>
+      <fieldset><legend>Limit to routes (none selected means every route)</legend><div id="key-paths"></div></fieldset>
+      <button type="submit">Create key</button>
+    </form>
+    <p class="error" role="alert" hidden></p>
+    <div class="scroll"><table id="keys"></table></div>
+  </section>
+
+  <section>
+    <h2>Allowed IPs</h2>
+    <p class="muted">These can use <code>private</code> routes without a key. Everyone behind the same address gets in, so prefer keys for services.</p>
+    <form id="ip-form">
+      <label>Address or range <input name="range" maxlength="60" required placeholder="203.0.113.7"></label>
+      <label>Label <input name="label" maxlength="60" required placeholder="Office"></label>
+      <label>Allow for <select name="days">
+        <option value="1">1 day</option><option value="7">7 days</option>
+        <option value="30" selected>30 days</option><option value="365">1 year</option><option value="">Until removed</option>
+      </select></label>
+      <button type="submit">Allow address</button>
+      <button type="button" id="use-my-ip" hidden>Use my address</button>
+    </form>
+    <p class="error" role="alert" hidden></p>
+    <div class="scroll"><table id="ips"></table></div>
+  </section>
+
+  <section>
+    <h2>Routes</h2>
+    <p class="muted">Set in <code>gateway.config.ts</code>. Change them there and deploy.</p>
+    <div class="scroll"><table id="routes"></table></div>
+  </section>
+
+  <section>
+    <h2>Recent problems</h2>
+    <p class="muted">Blocked calls and home server failures. During a flood only some are recorded.</p>
+    <div class="scroll"><table id="events"></table></div>
+  </section>
+</main>
+<script type="module" nonce="__NONCE__">
+  const $ = (id) => document.getElementById(id);
+  const PROBLEMS = { access_denied: "Blocked", home_offline: "Home offline", home_auth_failed: "Home rejected the gateway's token" };
+  const HOME = {
+    online: "Home server is online",
+    home_offline: "Home server is offline",
+    home_auth_failed: "Home rejected the gateway's token",
+    gateway_misconfigured: "Gateway is not set up yet",
+  };
+  let myIp = null;
+
+  function el(tag, content, props = {}) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(content);
+    return node;
+  }
+  const code = (text) => el("code", text);
+  const when = (seconds, empty) => seconds
+    ? new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : empty;
+
+  function table(id, headings, rows, empty) {
+    if (rows.length === 0) return $(id).replaceChildren(el("caption", empty, { className: "muted" }));
+    const head = document.createElement("tr");
+    head.append(...headings.map((h) => el("th", h, { scope: "col" })));
+    const body = document.createElement("tbody");
+    body.append(...rows.map((cells) => {
+      const row = document.createElement("tr");
+      row.append(...cells.map((c) => el("td", c)));
+      return row;
+    }));
+    $(id).replaceChildren(el("thead", head), body);
+  }
+
+  async function api(path, method = "GET", body) {
+    const res = await fetch("/api/" + path, {
+      method,
+      redirect: "error",
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body && JSON.stringify(body),
+    }).catch(() => { throw new Error("Could not reach the manager. Reload the page to sign in again."); });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message ?? "That did not work (" + (data.error ?? res.status) + ").");
+    return data;
+  }
+
+  function removeButton(text, question, path) {
+    const button = el("button", text, { type: "button", className: "danger" });
+    button.addEventListener("click", async () => {
+      if (!confirm(question)) return;
+      button.disabled = true;
+      try { await api(path, "DELETE"); } catch (error) { alert(error.message); }
+      refresh();
+    });
+    return button;
+  }
+
+  async function refresh() {
+    const error = $("load-error");
+    try {
+      const s = await api("state");
+      error.hidden = true;
+      myIp = s.yourIp;
+      $("use-my-ip").hidden = !myIp;
+      $("user").textContent = "Signed in as " + s.user;
+
+      const checked = new Set([...document.querySelectorAll("#key-paths input:checked")].map((i) => i.value));
+      const limited = [...new Set(s.routes.filter((r) => r.access !== "public").map((r) => r.path))];
+      $("key-paths").closest("fieldset").hidden = limited.length === 0;
+      $("key-paths").replaceChildren(...limited.map((path) => {
+        const label = el("label", el("input", "", { type: "checkbox", value: path, checked: checked.has(path) }));
+        label.append(code(path));
+        return label;
+      }));
+
+      table("keys", ["Name", "Routes", "Created", "Last used", ""], s.keys.map((k) => [
+        k.name, k.paths.length ? code(k.paths.join(", ")) : "Every route", when(k.created_at), when(k.last_used_at, "Never"),
+        removeButton("Revoke", `Revoke "${k.name}"? Anything using it stops working right away.`, "keys/" + k.id),
+      ]), "No keys yet.");
+      table("ips", ["Address", "Label", "Allowed until", ""], s.ips.map((i) => [
+        code(i.range), i.label,
+        i.expires_at && i.expires_at * 1000 < Date.now() ? "Expired" : when(i.expires_at, "Until removed"),
+        removeButton("Remove", `Stop allowing ${i.range}?`, "ips/" + i.id),
+      ]), "No addresses allowed yet.");
+      table("routes", ["Path", "Methods", "Access"], s.routes.map((r) => [code(r.path), r.methods.join(", "), r.access]), "No routes.");
+      table("events", ["When", "Problem", "Request", "From"], s.events.map((e) => [
+        when(e.at), PROBLEMS[e.kind] ?? e.kind, code(e.method + " " + e.path), code(e.ip ?? "unknown"),
+      ]), "Nothing yet.");
+    } catch (e) {
+      error.textContent = e.message;
+      error.hidden = false;
+    }
+  }
+
+  async function checkHome() {
+    try {
+      const h = await api("home");
+      $("home").textContent = HOME[h.state] ?? h.state;
+      $("home").dataset.state = h.state === "online" ? "online" : "bad";
+      $("home-detail").textContent = h.state === "online" ? `Answered in ${h.ms} ms with HTTP ${h.status}.`
+          + (h.status === 401 || h.status === 403 ? " If calls fail, check the service token." : "") : "";
+    } catch (e) {
+      $("home").textContent = "Could not check the home server";
+      $("home").dataset.state = "bad";
+    }
+  }
+
+  function onSubmit(form, send) {
+    const error = form.nextElementSibling;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = form.querySelector("[type=submit]");
+      button.disabled = true;
+      error.hidden = true;
+      try {
+        await send(new FormData(form));
+        form.reset();
+        await refresh();
+      } catch (e) {
+        error.textContent = e.message;
+        error.hidden = false;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  onSubmit($("key-form"), async (data) => {
+    const paths = [...document.querySelectorAll("#key-paths input:checked")].map((i) => i.value);
+    const { key } = await api("keys", "POST", { name: data.get("name"), paths });
+    $("new-key-value").textContent = key;
+    $("copy-key").textContent = "Copy key";
+    $("new-key").hidden = false;
+  });
+  onSubmit($("ip-form"), (data) => api("ips", "POST", {
+    range: data.get("range"), label: data.get("label"), days: data.get("days") ? Number(data.get("days")) : null,
+  }));
+
+  $("copy-key").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("new-key-value").textContent);
+      $("copy-key").textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren($("new-key-value"));
+    }
+  });
+  $("hide-key").addEventListener("click", () => {
+    $("new-key-value").textContent = "";
+    $("new-key").hidden = true;
+  });
+  $("use-my-ip").addEventListener("click", () => { $("ip-form").elements.range.value = myIp; });
+
+  refresh();
+  checkHome();
+  setInterval(() => { if (!document.hidden) checkHome(); }, 60_000);
+</script>
+</body>
+</html>

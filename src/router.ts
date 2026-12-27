@@ -1,7 +1,7 @@
-import type { Method, Route } from "./config.ts";
+import type { Route } from "./config.ts";
 
 export type Match =
-  | { kind: "ok" }
+  | { kind: "ok"; route: Route }
   | { kind: "not_found" }
   | { kind: "method_not_allowed"; allow: string[] };
 
@@ -12,18 +12,17 @@ const ENCODED_SEPARATOR = /%(?:2f|5c|00|25)/i;
 export function matchRoute(routes: Route[], method: string, pathname: string): Match {
   if (ENCODED_SEPARATOR.test(pathname)) return { kind: "not_found" };
 
-  const allowed = new Set<string>();
+  const allow = new Set<string>();
   for (const route of routes) {
     if (!pathMatches(route.path, pathname)) continue;
-    for (const m of route.methods) allowed.add(m);
+    const methods: string[] = route.methods.includes("GET") ? [...route.methods, "HEAD"] : route.methods;
+    if (methods.includes(method)) return { kind: "ok", route };
+    for (const m of methods) allow.add(m);
   }
-  if (allowed.size === 0) return { kind: "not_found" };
-  if (allowed.has("GET")) allowed.add("HEAD");
-  if (allowed.has(method as Method)) return { kind: "ok" };
-  return { kind: "method_not_allowed", allow: [...allowed] };
+  return allow.size === 0 ? { kind: "not_found" } : { kind: "method_not_allowed", allow: [...allow] };
 }
 
-function pathMatches(pattern: string, pathname: string): boolean {
+export function pathMatches(pattern: string, pathname: string): boolean {
   const want = pattern.split("/");
   const have = pathname.split("/");
   const wildcard = want.at(-1) === "*";
