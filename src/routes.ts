@@ -1,5 +1,6 @@
 import type { Backend } from "./backends.ts";
 import { covers, routeProblem, type GatewayConfig, type Route } from "./config.ts";
+import type { Container } from "./proxy.ts";
 import { withTables } from "./schema.ts";
 
 const FRESH_FOR_MS = 10_000;
@@ -10,6 +11,7 @@ export interface Rules {
   /** Websites whose pages may call the API. Empty means OSapi leaves that to your API. */
   domains: string[];
   backends: Backend[];
+  container?: Container;
 }
 
 const cache = new WeakMap<D1Database, { rules: Rules; at: number }>();
@@ -17,10 +19,10 @@ const cache = new WeakMap<D1Database, { rules: Rules; at: number }>();
 /** What was saved in the manager. The routes come from gateway.config.ts until any are saved. */
 export async function readRules(db: D1Database, cfg: GatewayConfig): Promise<Rules> {
   const { results } = await (await withTables(db))
-    .prepare("SELECT name, value FROM settings WHERE name IN ('routes', 'domains', 'backends')")
+    .prepare("SELECT name, value FROM settings WHERE name IN ('routes', 'domains', 'backends', 'container')")
     .all<{ name: string; value: string }>();
   const saved = Object.fromEntries(results.map((row) => [row.name, JSON.parse(row.value)])) as Partial<Rules>;
-  const rules = { routes: saved.routes ?? cfg.routes, domains: saved.domains ?? [], backends: saved.backends ?? [] };
+  const rules = { routes: saved.routes ?? cfg.routes, domains: saved.domains ?? [], backends: saved.backends ?? [], container: saved.container };
   cache.set(db, { rules, at: Date.now() });
   return rules;
 }
@@ -51,6 +53,12 @@ export async function saveDomains(db: D1Database, domains: string[]): Promise<vo
 
 export async function saveBackends(db: D1Database, backends: Backend[]): Promise<void> {
   await db.prepare(SAVE).bind("backends", JSON.stringify(backends)).run();
+  cache.delete(db);
+}
+
+/** The secret is kept here too. The manager never shows it again. */
+export async function saveContainer(db: D1Database, container: Container): Promise<void> {
+  await db.prepare(SAVE).bind("container", JSON.stringify(container)).run();
   cache.delete(db);
 }
 

@@ -1,6 +1,7 @@
-# OSapi Home in Docker, with the guestbook. Start it with:  docker compose up -d --build
-# It keeps running, also after a reboot, until you run:     docker compose stop
-# See its secret with:                                      docker compose exec home cat /secret/secret
+# OSapi Home in Docker, with the guestbook. Start it with this machine's own IP:
+#   OSAPI_IP=192.168.1.20 docker compose up -d --build
+# It keeps running, also after a reboot, until you run:  docker compose stop
+# See its secret with:  docker compose exec home cat /secret/secret
 name: osapi-home
 
 services:
@@ -9,9 +10,9 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
     ports:
-      # Only this machine can reach it. If your tunnel runs on another machine, use this
-      # machine's LAN address in place of 127.0.0.1, and allow only the tunnel in your firewall.
-      - "127.0.0.1:8080:8080"
+      # Without OSAPI_IP, only this machine can reach it. With it, allow only your tunnel in
+      # the firewall.
+      - "${OSAPI_IP:-127.0.0.1}:8080:8080"
     volumes:
       - secret:/secret
     depends_on:

@@ -5,9 +5,10 @@ import { METHODS, type Access, type GatewayConfig, type Route } from "./config.t
 import { addDomain } from "./domains.ts";
 import { rangeProblem } from "./ip.ts";
 import { verifyAccessJwt } from "./jwt.ts";
-import { gatewayError, HOME_CHECK, proxyToHome, type Env } from "./proxy.ts";
+import { createPageToken, hasPageToken, opensInTab } from "./page.ts";
+import { gatewayError, HOME_CHECK, homeSecret, proxyToHome, type Env } from "./proxy.ts";
 import { matchRoute } from "./router.ts";
-import { forget, placeRoute, readRules, routeId, saveBackends, saveDomains, saveRoutes, toId } from "./routes.ts";
+import { forget, placeRoute, readRules, routeId, saveBackends, saveContainer, saveDomains, saveRoutes, toId } from "./routes.ts";
 import { withTables } from "./schema.ts";
 import { isNewer, latestVersion, version } from "./update.ts";
 import { createViewToken, VIEW_MINUTES, VIEW_PARAM } from "./view.ts";
@@ -31,8 +32,15 @@ interface Account {
 // These settings are typed by hand, and Cloudflare itself shows them as full URLs.
 const bareHost = (value = "") => value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
 
-export function isManageHost(hostname: string, env: Env): boolean {
-  return Boolean(env.MANAGE_HOST) && hostname === bareHost(env.MANAGE_HOST);
+/**
+ * MANAGE_HOST is an address of its own, or a path on your API's, such as
+ * "api.example.com/manage". Null means the manager isn't on this hostname at all.
+ */
+export function managerAt({ hostname, pathname }: URL, env: Env): { base: string; isHere: boolean } | null {
+  const [host, ...path] = bareHost(env.MANAGE_HOST).split("/");
+  if (!host || hostname !== host) return null;
+  const base = path.length ? `/${path.join("/")}` : "";
+  return { base, isHere: base === "" || pathname === base || pathname.startsWith(`${base}/`) };
 }
 
 export async function handleManage(request: Request, env: Env, cfg: GatewayConfig, files: Files): Promise<Response> {
@@ -40,12 +48,19 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
   const account = await signedIn(request, url, env);
   if (!account) return gatewayError(403, "sign_in_required");
 
-  const [, section, collection, id, extra] = url.pathname.split("/");
-  if (request.method === "GET" && url.pathname === "/") return html(files.page.replace("__DOCS__", () => files.docs));
-  if (request.method === "GET" && url.pathname === "/font.woff2") return file(files.font, "font/woff2");
-  if (request.method === "GET" && url.pathname === "/cloudflare.png") return file(files.cloudflare, "image/png");
-  if (section !== "api" || extra !== undefined) return gatewayError(404, "not_found");
+  const base = managerAt(url, env)?.base ?? "";
+  const path = url.pathname.slice(base.length) || "/";
+  const [, section, collection, id, extra] = path.split("/");
+  if (request.method === "GET" && path === "/font.woff2") return file(files.font, "font/woff2");
+  if (request.method === "GET" && path === "/cloudflare.png") return file(files.cloudflare, "image/png");
   await withTables(env.DB);
+  if (request.method === "GET" && path === "/") {
+    if (!opensInTab(request)) return gatewayError(403, "open_this_in_a_browser_tab");
+    const token = await createPageToken(env.DB, account.name);
+    return html(files.page.replace("__DOCS__", () => files.docs).replaceAll("__BASE__", base).replace("__TOKEN__", token));
+  }
+  if (section !== "api" || extra !== undefined) return gatewayError(404, "not_found");
+  if (!(await hasPageToken(request, env.DB, account.name))) return gatewayError(401, "page_expired");
 
   if (request.method === "GET" && id === undefined) {
     if (collection === "state") return state(request, env, cfg, account);
@@ -65,7 +80,8 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
     if (!input || typeof input !== "object") return invalid("Send a JSON object.");
     if (collection === "keys") return addKey(input as Record<string, unknown>, env, cfg, log);
     if (collection === "ips") return addIp(input as Record<string, unknown>, env, log);
-    if (collection === "routes") return saveRoute(input as Record<string, unknown>, env, cfg, log);
+    if (collection === "routes") return saveRoute(input as Record<string, unknown>, base, env, cfg, log);
+    if (collection === "container") return connect(input as Record<string, unknown>, url, env, cfg, log);
     if (collection === "backends") return saveBackend(input as Record<string, unknown>, env, cfg, log);
     if (collection === "domains") {
       const { domains } = await readRules(env.DB, cfg);
@@ -142,7 +158,7 @@ async function signedIn(request: Request, url: URL, env: Env): Promise<Account |
 }
 
 async function state(request: Request, env: Env, cfg: GatewayConfig, account: Account): Promise<Response> {
-  const { routes, domains, backends } = await readRules(env.DB, cfg);
+  const { routes, domains, backends, container } = await readRules(env.DB, cfg);
   const [keys, ips, events, activity, address] = await env.DB.batch([
     env.DB.prepare("SELECT id, name, paths, created_at, last_used_at FROM service_keys ORDER BY created_at DESC"),
     env.DB.prepare("SELECT id, range, label, created_at, expires_at FROM allowed_ips ORDER BY created_at DESC"),
@@ -156,9 +172,9 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
     yourIp: request.headers.get("cf-connecting-ip"),
     routes: routes.map((r) => ({ id: routeId(r), path: r.path, methods: r.methods, access: r.access ?? "private", keys: r.keys ?? null, ips: r.ips ?? null, backend: r.backend ?? null })),
     backends: backends.map((b) => ({ ...b, address: bareAddress(b) })),
-    // Backends need OSapi Home on your server, and the secret that goes with it.
-    hasSecret: Boolean(env.HOME_SECRET?.trim()),
-    homeOrigin: env.HOME_ORIGIN && URL.canParse(env.HOME_ORIGIN) ? new URL(env.HOME_ORIGIN).host : null,
+    // Without a connection to OSapi Home, there is nothing that can send calls to a backend.
+    connected: Boolean(homeSecret(env, container)),
+    container: container ? new URL(container.address).host : null,
     domains: domains.map((domain) => ({ id: toId(domain), domain })),
     keys: (keys!.results as { paths: string }[]).map((k) => ({ ...k, paths: JSON.parse(k.paths) })),
     ips: ips!.results,
@@ -170,10 +186,11 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
 
 async function homeStatus(request: Request, env: Env, cfg: GatewayConfig): Promise<Response> {
   const started = Date.now();
-  const hasSecret = Boolean(env.HOME_SECRET?.trim());
+  const { backends, container } = await readRules(env.DB, cfg);
+  const connected = Boolean(homeSecret(env, container));
   // Any answer from home, a 404 included, proves the tunnel and the API are up.
   const probe = new Request(new URL("/", request.url), { method: "GET" });
-  const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager", hasSecret ? HOME_CHECK : undefined);
+  const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager", connected ? HOME_CHECK : undefined, container);
   const ms = Date.now() - started;
   const misconfigured = response.status === 500 && (await response.clone().text()).includes("gateway_misconfigured");
   // A reverse proxy that sends every call back to the same address also answers, but
@@ -184,18 +201,13 @@ async function homeStatus(request: Request, env: Env, cfg: GatewayConfig): Promi
     state: problem ?? (misconfigured ? "gateway_misconfigured" : loops ? "home_redirects" : "online"),
     status: response.status,
     ms,
-    backends: hasSecret && !problem && !misconfigured ? await backendStatus(probe, env, cfg) : [],
+    // Asks every backend for its front page. Any answer means it's running.
+    backends: connected && !problem && !misconfigured ? await Promise.all(backends.map(async (backend) => {
+      const answer = await proxyToHome(probe, env, cfg.timeoutMs, "manager", backend, container);
+      await answer.response.body?.cancel();
+      return { id: backend.id, online: !answer.problem };
+    })) : [],
   });
-}
-
-/** Asks every backend for its front page. Any answer means it's running. */
-async function backendStatus(probe: Request, env: Env, cfg: GatewayConfig) {
-  const { backends } = await readRules(env.DB, cfg);
-  return Promise.all(backends.map(async (backend) => {
-    const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager", backend);
-    await response.body?.cancel();
-    return { id: backend.id, online: !problem };
-  }));
 }
 
 type Log = (what: string) => Promise<void>;
@@ -260,13 +272,14 @@ async function chosenIds(value: unknown, db: D1Database, table: "service_keys" |
 }
 
 /** Adds a route, or changes the one named by `id`. */
-async function saveRoute(input: Record<string, unknown>, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
+async function saveRoute(input: Record<string, unknown>, base: string, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
   const { access, id } = input;
   if (access !== "private" && access !== "key" && access !== "public") return invalid("Choose who can call it.");
   const chosen = Array.isArray(input.methods) ? input.methods : [];
   if (!chosen.every((m) => METHODS.includes(m))) return invalid("Choose methods from the list.");
   // In a fixed order, so the same route always gets the same id.
   const route: Route = { path: text(input.path, 300) ?? "", methods: METHODS.filter((m) => chosen.includes(m)), access };
+  if (base && (route.path === base || route.path.startsWith(`${base}/`))) return invalid(`${base} is where this manager is. Choose another path.`);
 
   if (access !== "public") {
     const keys = await chosenIds(input.keys, env.DB, "service_keys");
@@ -296,6 +309,27 @@ async function saveRoute(input: Record<string, unknown>, env: Env, cfg: GatewayC
   return json({ ok: true }, before ? 200 : 201);
 }
 
+/** Saves where the container is. An empty secret keeps the one from before. */
+async function connect(input: Record<string, unknown>, url: URL, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
+  const local = url.hostname === "localhost";
+  if (!env.HOME_NETWORK && !local) return invalid("This copy of OSapi can't reach your network yet. Update it, then try again.");
+  const parsed = parseBackend(text(input.address, 300) ?? "");
+  if (typeof parsed === "string") return invalid(parsed.replace("192.168.1.50:3000", "192.168.1.20:8080"));
+  const address = new URL(parsed.address);
+  if (address.protocol !== "http:") return invalid("Leave out https://. The tunnel already protects the way there.");
+  if (address.hostname.startsWith("127.") && !local) return invalid("Enter the container's IP on your network, not 127.0.0.1. To find it, run: hostname -I");
+  // OSapi Home always uses this port, and it's easy to leave out.
+  if (!address.port) address.port = "8080";
+
+  const before = (await readRules(env.DB, cfg)).container;
+  const secret = text(input.secret, 200) ?? before?.secret;
+  if (!secret) return invalid("Paste the secret from your container. To see it, run: cat /etc/osapi/secret");
+  if (!/^[\w-]{16,}$/.test(secret)) return invalid("That isn't the whole secret. To see it in your container, run: cat /etc/osapi/secret");
+  await saveContainer(env.DB, { address: address.origin, secret });
+  await log(`${before ? "Changed the connection to" : "Connected"} the container at ${address.host}`);
+  return json({ ok: true });
+}
+
 const bareAddress = (b: Backend) => b.address.replace(/^http:\/\//, "");
 
 /** Adds a backend, or changes the one named by `id`. */
@@ -323,7 +357,7 @@ async function saveBackend(input: Record<string, unknown>, env: Env, cfg: Gatewa
 async function saveAddress(input: Record<string, unknown>, env: Env, log: Log): Promise<Response> {
   const address = parseAddress(text(input.address, 300) ?? "");
   if (!address) return invalid("Enter an address such as api.example.com.");
-  if (isManageHost(new URL(address).hostname, env) && !address.startsWith("http://")) {
+  if (managerAt(new URL(address), env)?.base === "" && !address.startsWith("http://")) {
     return invalid("That is the manager's address. Enter the one for your API.");
   }
   await env.DB.prepare("INSERT INTO settings (name, value) VALUES ('address', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value")
@@ -388,6 +422,7 @@ function html(page: string): Response {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "referrer-policy": "no-referrer",
+      "cross-origin-opener-policy": "same-origin",
       "x-content-type-options": "nosniff",
       "content-security-policy":
         `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; ` +

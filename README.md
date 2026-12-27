@@ -4,13 +4,13 @@
 
 An open source gateway for the programs you host at home. Your page runs on Cloudflare, your programs and databases stay on your own network, and OSapi decides who gets through and which program answers.
 
-It has two parts. One runs at Cloudflare, as a single Worker with a D1 database. The other, OSapi Home, runs on your server and sends each call to the right program. Your page stays up when your server goes down.
+It has two parts. One runs at Cloudflare, as a single Worker with a D1 database. The other, OSapi Home, runs in a container at home and sends each call to the right program. Your page stays up when your server goes down.
 
 ```text
 api.example.com
   → OSapi at Cloudflare      checks who is calling
-  → your tunnel
-  → OSapi Home               sends each call to the right backend
+  → your tunnel              private, with no address of its own
+  → your container           sends each call to the right backend
        /casino/*  → 192.168.1.50:3000 → its database
        /shop/*    → 192.168.1.60:8080 → its database
 ```
@@ -22,10 +22,11 @@ api.example.com
 ## Contents
 
 - [What it does](#what-it-does)
-- [Install](#install): [your server](#1-set-up-your-server), [the tunnel](#2-add-a-tunnel), [OSapi](#3-deploy-osapi), [first steps](#4-first-steps)
+- [Install](#install): [the container](#1-set-up-your-container), [the tunnel](#2-add-it-to-your-tunnel), [OSapi](#3-deploy-osapi), [connect them](#4-connect-them), [first steps](#5-first-steps)
 - [Start and stop OSapi Home](#start-and-stop-osapi-home)
 - [Manage who gets in](#manage-who-gets-in): [services](#services), [IPs](#ips), [domains](#domains)
 - [Backends](#backends)
+- [The manager's address](#the-managers-address)
 - [Routes](#routes): [who can call it](#who-can-call-it), [paths](#paths), [look at a route](#look-at-a-route), [the config file](#start-from-a-file)
 - [Update OSapi](#update-osapi)
 - [Troubleshooting](#troubleshooting)
@@ -50,121 +51,97 @@ api.example.com
 
 ## Install
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) with a domain on it. These steps use `example.com`, so put your own domain in its place.
+You need:
 
-You'll set up three addresses:
+- A free [Cloudflare account](https://dash.cloudflare.com/sign-up) with a domain on it. These steps use `example.com`, so put your own in its place.
+- A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) in your home network, with `cloudflared` 2025.7.0 or newer. To check, run `cloudflared --version` where it runs.
+- A container, VM or machine at home for OSapi Home, with Debian 12 or 13, or with Docker.
+
+You end up with one address:
 
 | Address | What it's for | Who gets in |
 | --- | --- | --- |
 | `api.example.com` | Your page and API | You decide, for each route |
-| `manage.example.com` | The manager | Only you |
-| `home-api.example.com` | The tunnel to your server | Only OSapi |
+| `api.example.com/manage` | The manager | Only you |
 
-### 1. Set up your server
+### 1. Set up your container
 
 This installs OSapi Home. A small guestbook comes with it, to try things out. You [add your own programs](#backends) later.
 
-**Debian 12 or 13.** Use a container or VM of its own. Copy all of this and run it as root:
+**Debian 12 or 13.** Run this as root in the container. In place of `TUNNEL-IP`, put the IP of the machine or container that runs your tunnel. If the tunnel runs in this same container, use this container's own IP.
 
 ```sh
 apt update && apt install -y curl
-curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash -s -- TUNNEL-IP
 ```
 
-**Docker.** In a copy of this repository:
+To see the IP of a machine or container, run `hostname -I` in it.
+
+**Docker.** In a copy of this repository, with this machine's own IP. In its firewall, only let in your tunnel.
 
 ```sh
 cd home/docker
-docker compose up -d --build
+OSAPI_IP=192.168.1.20 docker compose up -d --build
 docker compose exec home cat /secret/secret
 ```
 
-**Copy the secret.** The installer ends with it, and in Docker the last command shows it. You need it in step 3. To see it again on Debian, run `cat /etc/osapi/secret`.
+**Keep the address and the secret** that the installer ends with. With Docker, the address is that IP and port 8080, and the last command shows the secret. You need them in step 4.
 
-It keeps running until you stop it, also after a crash or a reboot. To check it:
+### 2. Add it to your tunnel
 
-```sh
-curl http://127.0.0.1:8080/api/posts
-```
+This lets OSapi reach the container through your tunnel. The container gets no address on the internet.
 
-You should see `{"posts":[]}`.
+1. In the Cloudflare dashboard, go to **Networking**, then **Routes**.
+2. Select **Create route**, then **Tunnel CIDR**.
+3. Pick your tunnel. Enter the container's IP with `/32` at the end, such as `192.168.1.20/32`. That means only this one machine.
+4. Select **Create route**.
 
-### 2. Add a tunnel
-
-A Cloudflare Tunnel connects your server to Cloudflare. OSapi doesn't include one, so use one you have or make one here. You only do this once: it always points at OSapi Home, also when you add more backends.
-
-Make the lock first. Then your server is never open to anyone, not even for a minute.
-
-**Make the lock**
-
-1. In the Cloudflare dashboard, open **Zero Trust**. Go to **Access controls**, **Service credentials**, then **Service Tokens**, and select **Create Service Token**. Name it "OSapi".
-2. Copy the **Client ID** and **Client Secret** somewhere safe. The secret is only shown once.
-3. Go to **Access controls**, then **Applications**. Select **Create new application**, then **Self-hosted and private**.
-4. Select **Add public hostname** and enter `home-api.example.com`.
-5. Add a policy. Set its action to **Service Auth**, and include the service token "OSapi". Save.
-
-**Connect the tunnel**
-
-6. In the Cloudflare dashboard, go to **Networking**, then **Tunnels**. Open your tunnel, or select **Create a tunnel** and run the command it gives you.
-7. On the **Routes** tab, select **Add route**, then **Published application**. Enter `home-api.example.com` and a service URL:
-
-   | Where your tunnel runs | Service URL |
-   | --- | --- |
-   | On the same machine as OSapi Home | `http://127.0.0.1:8080` |
-   | On another machine | `http://OSAPI-HOME-IP:8080` |
-
-8. **Only if the tunnel is on another machine,** let that machine in. On the OSapi Home machine, run the installer again with the tunnel machine's IP at the end:
-
-   ```sh
-   curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash -s -- 192.168.1.20
-   ```
-
-**Check the lock**
-
-Open `https://home-api.example.com/api/posts` in your browser. You should be refused. If you see `{"posts":[]}`, the lock isn't working, so remove the route from step 7 and check steps 3 to 5.
+You only do this once, also when you add more backends.
 
 ### 3. Deploy OSapi
 
-**Lock the manager**
+**Make the manager's login**
 
-1. In **Zero Trust**, go to **Access controls**, then **Applications**, and create another **Self-hosted and private** application.
-2. Add the public hostname `manage.example.com`.
-3. Add an **Allow** policy that includes only your own email address. Save.
-4. Open the application again and copy its **Application Audience (AUD) Tag**.
+1. In **Zero Trust**, go to **Access controls**, then **Applications**. Select **Create new application**, then **Self-hosted and private**.
+2. Add the public hostname `api.example.com`, with the path `manage`.
+3. Add an **Allow** policy that includes only your own email address.
+4. In the cookie settings, turn on **HTTP Only**. Then a page on `api.example.com` can't read your login. Save.
+5. Open the application again and copy its **Application Audience (AUD) Tag**.
 
 **Deploy it**
 
-5. Select the **Deploy to Cloudflare** button at the top of this page and connect your GitHub or GitLab account. Cloudflare puts your own copy of OSapi there.
-6. Fill in these settings, then start the deploy:
+6. Select the **Deploy to Cloudflare** button at the top of this page and connect your GitHub or GitLab account. Cloudflare puts your own copy of OSapi there.
+7. Fill in these settings, then start the deploy:
 
    | Setting | What to enter |
    | --- | --- |
-   | `HOME_ORIGIN` | `https://home-api.example.com` |
-   | `HOME_SECRET` | The secret from step 1 |
-   | `ACCESS_CLIENT_ID` | The Client ID from step 2 |
-   | `ACCESS_CLIENT_SECRET` | The Client Secret from step 2 |
-   | `MANAGE_HOST` | `manage.example.com` |
+   | `MANAGE_HOST` | `api.example.com/manage` |
    | `MANAGE_TEAM` | Your Zero Trust team name: the part before `.cloudflareaccess.com` |
    | `MANAGE_AUD` | The AUD tag you just copied |
 
-**Add your addresses**
+**Add your address**
 
-7. In the Cloudflare dashboard, open **Workers & Pages** and select your Worker. Go to **Settings**, **Domains & Routes**, **Add**, then **Custom Domain**. Add `api.example.com`, then do it again for `manage.example.com`.
+8. Open **Workers & Pages** and select your Worker. Go to **Settings**, **Domains & Routes**, **Add**, then **Custom Domain**. Enter `api.example.com`.
 
-   **Does `api.example.com` already go to your server,** such as through Nginx Proxy Manager? Turn it off there and delete its DNS record in Cloudflare first. Otherwise calls keep going around OSapi.
-8. Open `https://manage.example.com` and sign in. It should say **Home server is online**.
+   **Does `api.example.com` already go to your home,** such as through Nginx Proxy Manager? Turn it off there and delete its DNS record in Cloudflare first. Otherwise calls keep going around OSapi.
 
 > [!WARNING]
 > Don't use **Protect this Worker behind Access**. It covers the whole Worker, so everyone who calls your API would have to sign in.
 
-To add or change a setting later, open your Worker in the dashboard and go to **Settings**, then **Variables and Secrets**.
+To change a setting later, open your Worker and go to **Settings**, then **Variables and Secrets**.
 
-### 4. First steps
+### 4. Connect them
+
+1. Open `https://api.example.com/manage` and sign in.
+2. On the **Backends** tab, select **Connect**. Enter the address and secret from step 1.
+3. Open **Overview**. It should say **Home server is online**. If it doesn't, see [Troubleshooting](#troubleshooting).
+
+### 5. First steps
 
 1. **Try your page.** Open `https://api.example.com` and post a message in the guestbook.
-2. **Turn your server off and reload.** The page still opens, and says the server is offline.
-3. **Add a service.** In the manager, on the **Services** tab, select **Add service** to [make a key](#services).
-4. **Add your own program.** Make it a [backend](#backends), then [send a route to it](#routes).
+2. **Stop the container and reload.** The page still opens, and says the server is offline.
+3. **Add your own program.** Make it a [backend](#backends), then [send a route to it](#routes).
+4. **Add a service.** On the **Services** tab, select **Add service** to [make a key](#services).
 
 Don't leave the guestbook open to everyone, because it has no spam protection. Remove its route on the **Routes** tab to turn it off.
 
@@ -186,7 +163,7 @@ The part at Cloudflare needs no service. It's always on.
 
 ## Manage who gets in
 
-Open `manage.example.com` and sign in.
+Open `api.example.com/manage` and sign in.
 
 | Tab | What you can do |
 | --- | --- |
@@ -248,7 +225,7 @@ A backend is a program on your home network that answers calls. OSapi Home sends
 ![The Backends tab, with two backends that are online](docs/backends.png)
 
 1. On the **Backends** tab, select **Add backend**.
-2. Enter a name, and the IP and port it runs on, such as `192.168.1.50:3000`. For a program on the same machine as OSapi Home, use `127.0.0.1` and its port.
+2. Enter a name, and the IP and port it runs on, such as `192.168.1.50:3000`. For a program in the same container as OSapi Home, use `127.0.0.1` and its port.
 3. Wait for it to say **Online**.
 4. On the **Routes** tab, add a route such as `/casino/*`, and set **Send it to** to your backend.
 
@@ -262,9 +239,21 @@ About 10 seconds later, `https://api.example.com/casino/spin` goes to `http://19
 
 OSapi doesn't log your users in. Your backend still has to check who may do what.
 
-Routes without a backend go to whatever your tunnel points at. With OSapi Home, that's the guestbook. If you only have one API, you can also skip OSapi Home and point your tunnel straight at it.
+Routes without a backend go to the guestbook in the container.
 
 Files in `public/` are your page. Replace the guestbook with your own.
+
+## The manager's address
+
+The manager can be on a path of your API's address, or have an address of its own. `MANAGE_HOST` says which: `api.example.com/manage` or `manage.example.com`. The Access application has to cover the same one.
+
+To move it to a path:
+
+1. Edit the manager's Access application. Add the public hostname `api.example.com` with the path `manage`, and turn on **HTTP Only** in its cookie settings.
+2. In your Worker's settings, change `MANAGE_HOST` to `api.example.com/manage`. Check that `MANAGE_AUD` is still this application's AUD tag.
+3. Open `https://api.example.com/manage`. When it works, remove the old address from the Worker and from the application.
+
+On a path, your API and the manager are one website to a browser. OSapi keeps them apart: only a tab that opens the manager can use it, never a script on another page. That also means a service worker at the top of `api.example.com` is refused, because it would control the manager too. If you host pages there that you don't fully trust, give the manager an address of its own.
 
 ## Routes
 
@@ -350,34 +339,36 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 
 **OSapi Home.** Run the Debian installer again. It keeps the secret, your tunnel's IP and the guestbook. In Docker, get the newest files and run `docker compose up -d --build`.
 
-**Coming from version 0.6 or older?** Run the Debian installer once more to get OSapi Home, and add the secret it shows to your Worker as `HOME_SECRET`. Until then, everything keeps working as before, without backends.
+**Coming from version 0.7 or older?** Your old settings and addresses keep working. To switch to the way described here, which needs no address for your tunnel:
+
+1. Do steps [1](#1-set-up-your-container), [2](#2-add-it-to-your-tunnel) and [4](#4-connect-them). From then on, `HOME_ORIGIN`, `HOME_SECRET`, `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` aren't used, so you can remove them.
+2. Remove `home-api.example.com` from your tunnel and from Access, if you had it.
+3. To move the manager to a path, see [The manager's address](#the-managers-address).
 
 ## Troubleshooting
 
 | Problem | What to do |
 | --- | --- |
-| "Home server is offline", or the error `home_offline` | On your server, run `systemctl status osapi`. Then check that the tunnel is connected, and that its service URL is right. |
-| It's still offline, and the tunnel is on another machine | Run the installer again with that machine's IP, as in [step 8](#2-add-a-tunnel). |
-| "Home rejected the gateway's token", or `home_auth_failed` | The policy for `home-api` must use **Service Auth** and include your token. Check the Client ID and Secret too. |
-| "Home server only sends redirects" | `home-api.example.com` goes to a reverse proxy, such as Nginx Proxy Manager, and not to your tunnel. Remove it there and delete its DNS record, then [add it to your tunnel](#2-add-a-tunnel). |
+| "Home server is offline", or `home_offline` | Is the container running? Is its IP on your tunnel's routes, as in [step 2](#2-add-it-to-your-tunnel)? Does it let your tunnel in? Run the installer again with the IP of the machine that runs the tunnel. Is `cloudflared` 2025.7.0 or newer, and is UDP port 7844 open on the way out? |
+| "Your container isn't connected yet", or `gateway_misconfigured` | Do [step 4](#4-connect-them). |
+| "OSapi Home refused the secret", or `home_secret_wrong` | See the right one with `cat /etc/osapi/secret` in the container. Change it on the **Backends** tab. |
+| "OSapi Home isn't answering", or `home_part_missing` | Something else answered. Check the address on the **Backends** tab, and run the installer in the container again. |
+| "Home server only sends redirects" | You still use the old `HOME_ORIGIN`, and that address goes to a reverse proxy. Do [step 4](#4-connect-them). |
+| Routes, keys and domains have no effect | `api.example.com` still goes straight to your home. Do [step 8](#3-deploy-osapi) again. To check, open `https://api.example.com/icon.svg`. If you see the OSapi logo, it goes through OSapi. |
+| The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address and path. |
+| The manager's address shows `not_found` or the guestbook | `MANAGE_HOST` doesn't match the address you opened. |
+| The manager says `open_this_in_a_browser_tab` | Open it in a normal tab of an up-to-date browser. |
+| The deploy fails and names `vpc_networks` | Cloudflare didn't let the deploy use Workers VPC, which is still in beta. The rest works without it: remove the `vpc_networks` line from `wrangler.jsonc` and deploy again. OSapi can't reach a container that way until you put it back. |
+| The Debian installer says it doesn't answer | Run `journalctl -u osapi`. Something else may be using port 8080. |
 | `backend_offline`, or a backend says **Offline** | Your server is up, but that program didn't answer. Check that it's running, the port is right, it listens on `0.0.0.0`, and its firewall lets in OSapi Home. |
-| "OSapi Home refused the secret", or `home_secret_wrong` | `HOME_SECRET` in your Worker isn't the one on your server. See it with `cat /etc/osapi/secret`. |
-| "OSapi Home isn't answering", or `home_part_missing` | Something else answered, such as a reverse proxy or an old version. Point your tunnel at OSapi Home, and run its installer again. |
-| `gateway_misconfigured` | A setting is missing. `HOME_ORIGIN` has to start with `https://`, and backends need `HOME_SECRET`. |
 | `access_denied` | The route needs a key or an allowed IP. The manager's **Problems** tab shows the call. |
 | `access_denied` with a key that works on other routes | [Edit the route](#who-can-call-it) and pick that service. |
-| Routes, keys and domains have no effect | `api.example.com` still goes straight to your server. Do [step 7](#3-deploy-osapi) again. To check, open `https://api.example.com/icon.svg`. If you see the OSapi logo, it goes through OSapi. |
 | `not_found` on a route you have | It isn't on the manager's [**Routes**](#routes) tab. If it is, the backend sent this itself: check that it expects the whole path. |
 | `method_not_allowed` | Add the method, such as `POST`, to that route. |
 | Edits to `gateway.config.ts` do nothing | A route was changed in the manager, which is now in charge. Make the change there. |
 | A page on another website can't reach the API, or gets `domain_not_allowed` | Add its domain on the [**Domains**](#domains) tab. |
-| The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address. |
-| `manage.example.com` shows `not_found` or the guestbook | `MANAGE_HOST` doesn't match the address you opened. |
-| Services are asked to sign in | Access covers `api.example.com`. Remove it there, and turn off **Protect this Worker behind Access**. |
+| Services are asked to sign in | The Access application covers all of `api.example.com`. It should only cover the path `manage`. Also turn off **Protect this Worker behind Access**. |
 | `curl: command not found`, or `404 Not Found` from `apt` | Run `apt update && apt install -y curl`, then the installer again. |
-| The Debian installer says the API doesn't answer | Run `journalctl -u osapi`. Something else may be using port 8080. |
-
-Without OSapi Home, a 502 or 504 from your own API also shows as `home_offline`, because it looks the same as one from Cloudflare.
 
 ## Work on it locally
 
@@ -427,14 +418,13 @@ After the first time, `npm run deploy` is enough.
 
 - **Who called:** `X-OSapi-Client` is `public`, `ip`, `view` for a link from the manager, or `key:` and the key's ID. The key itself is removed. The manager's own check calls `/` as `manager`, every minute while it's open.
 - **Where from:** `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto`. OSapi sets these, and removes any that a visitor sends.
-- **Cookies:** passed both ways, except ones that start with `cf_` or `__cf`. Those belong to Cloudflare, and could let a visitor past the lock on your tunnel.
-
-If your tunnel uses a config file, `demo/cloudflared/config.example.yml` shows how to make it check the lock too.
+- **Cookies:** passed both ways, except ones that start with `cf_` or `__cf`. Those belong to Cloudflare, and one of them can be your login.
 
 ## Limits
 
 - **100,000 requests a day** on Cloudflare's free plan. Opening your page counts too.
 - **100 MB per upload** on Cloudflare's Free and Pro plans.
+- **Workers VPC is in beta.** That's the part of Cloudflare that reaches your container. It's free for now, and Cloudflare may still change it.
 - **Not for video or large files.** Cloudflare restricts sending those through a tunnel.
 - **Offline means offline.** Your page stays up, but your backend's data isn't saved for later yet. That's planned.
 - **10 seconds to start answering.** After that, the caller gets `home_offline`.

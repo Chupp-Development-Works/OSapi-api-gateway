@@ -3,8 +3,8 @@
 # It takes calls from your tunnel and sends each one to the right backend. A small
 # guestbook comes with it, to try things out.
 #
-#   bash home-debian.sh             only this machine can reach it
-#   bash home-debian.sh TUNNEL_IP   the machine with that address can reach it too
+#   bash home-debian.sh TUNNEL_IP   lets in the machine that runs your tunnel
+#   bash home-debian.sh             keeps the one from last time, or lets in nobody yet
 #
 # Run it again at any time to update, or to add or change the tunnel address. The secret
 # stays the same. To get a new one, remove /etc/osapi/secret first.
@@ -82,7 +82,7 @@ main() {
   systemctl enable --quiet "$php_fpm" osapi
   systemctl restart "$php_fpm" osapi
 
-  curl --noproxy '*' -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/posts >/dev/null ||
+  curl --noproxy '*' -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/posts >/dev/null 2>&1 ||
     fail "it does not answer. Look at: journalctl -u osapi"
 
   echo
@@ -93,25 +93,22 @@ main() {
   echo "  systemctl disable --now osapi   stop it for good"
   echo "  systemctl enable --now osapi    turn it back on"
   echo
-  if [ -n "$tunnel_ip" ]; then
-    echo "Only this machine and $tunnel_ip can reach it. In your tunnel, use this service URL:"
-    echo
-    echo "  http://$(hostname -I | awk '{print $1}'):8080"
-  else
-    echo "Only this machine can reach it. If your tunnel runs here too, use this service URL:"
-    echo
-    echo "  http://127.0.0.1:8080"
-    echo
-    echo "If your tunnel runs on another machine, run this again with that machine's IP."
+  if [ -z "$tunnel_ip" ]; then
+    echo "Only this machine can reach it now. To let your tunnel in, run this again with the IP"
+    echo "of the machine or container that runs the tunnel at the end. Does it run right here?"
+    echo "Then use $(hostname -I | awk '{print $1}')."
+    return
   fi
+  echo "Only this machine and $tunnel_ip can reach it."
   echo
-  echo "This is its secret. Add it to your Worker's settings as HOME_SECRET:"
+  echo "In the manager, on the Backends tab, select Connect and enter these two:"
   echo
-  echo "  $(cat "$SECRET")"
+  echo "  Address  $(hostname -I | awk '{print $1}'):8080"
+  echo "  Secret   $(cat "$SECRET")"
   echo
-  echo "To see it again, run: cat $SECRET"
+  echo "To see the secret again, run: cat $SECRET"
   echo
-  echo "Next: \"2. Add a tunnel\" in the readme. Make the lock before you add the route."
+  echo "Next: \"2. Add it to your tunnel\" in the readme."
 }
 
 main "$@"

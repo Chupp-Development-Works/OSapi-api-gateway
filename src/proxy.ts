@@ -4,6 +4,9 @@ import { withoutToken } from "./view.ts";
 export interface Env {
   DB: D1Database;
   ASSETS?: { fetch(request: Request): Promise<Response> };
+  /** Your private network, through your Cloudflare Tunnel. */
+  HOME_NETWORK?: { fetch(url: URL, init: RequestInit): Promise<Response> };
+  /** The other way in, without HOME_NETWORK: a tunnel that has its own address. */
   HOME_ORIGIN?: string;
   ACCESS_CLIENT_ID?: string;
   ACCESS_CLIENT_SECRET?: string;
@@ -19,6 +22,13 @@ export type HomeProblem = "home_offline" | "home_auth_failed" | "home_part_missi
 export interface ProxyResult {
   response: Response;
   problem?: HomeProblem;
+}
+
+/** Where the container is, as entered in the manager. Used in place of HOME_ORIGIN and HOME_SECRET. */
+export interface Container {
+  /** Such as "http://192.168.1.20:8080". */
+  address: string;
+  secret: string;
 }
 
 /** Asks OSapi Home itself for an answer, instead of something behind it. */
@@ -43,12 +53,19 @@ export async function proxyToHome(
   timeoutMs: number,
   caller: string,
   to?: Backend | typeof HOME_CHECK,
+  container?: Container,
 ): Promise<ProxyResult> {
-  const origin = parseOrigin(env);
+  const origin = container ? new URL(container.address) : parseOrigin(env);
   if (!origin) return { response: gatewayError(500, "gateway_misconfigured") };
-  const secret = env.HOME_SECRET?.trim();
+  // This machine itself is only used in local development.
+  const network = container && !isThisMachine(origin) ? env.HOME_NETWORK : undefined;
+  if (container && !network && !isThisMachine(origin)) {
+    console.error("HOME_NETWORK is missing, so the container can't be reached");
+    return { response: gatewayError(500, "gateway_misconfigured") };
+  }
+  const secret = homeSecret(env, container);
   if (to && !secret) {
-    console.error("HOME_SECRET is not set, so calls can't be sent to a backend");
+    console.error("There is no secret for OSapi Home, so calls can't be sent to a backend");
     return { response: gatewayError(500, "gateway_misconfigured") };
   }
 
@@ -60,6 +77,11 @@ export async function proxyToHome(
   target.search = withoutToken(incoming.search);
 
   const sent = requestHeaders(request, incoming, env, caller);
+  if (container) {
+    // These open a tunnel that has an address. This way there is none.
+    sent.delete("cf-access-client-id");
+    sent.delete("cf-access-client-secret");
+  }
   // The secret only goes along when it's needed. Without a backend, the tunnel may lead
   // straight to someone's API.
   if (to && secret) {
@@ -74,7 +96,7 @@ export async function proxyToHome(
 
   let response: Response;
   try {
-    response = await fetch(target, {
+    const init = {
       method: request.method,
       headers: sent,
       body: request.body,
@@ -82,7 +104,8 @@ export async function proxyToHome(
       redirect: "manual",
       cache: "no-store",
       signal: abort.signal,
-    } as RequestInit);
+    } as RequestInit;
+    response = await (network ? network.fetch(target, init) : fetch(target, init));
   } catch (error) {
     console.error("home unreachable", String(error));
     return homeOffline();
@@ -142,13 +165,17 @@ export async function proxyToHome(
   };
 }
 
+const isThisMachine = ({ hostname }: URL) => hostname === "localhost" || hostname === "127.0.0.1";
+
+export const homeSecret = (env: Env, container?: Container) => container?.secret ?? env.HOME_SECRET?.trim();
+
 function parseOrigin(env: Env): URL | null {
   if (!env.HOME_ORIGIN || !URL.canParse(env.HOME_ORIGIN)) {
     console.error("HOME_ORIGIN is missing or not a URL");
     return null;
   }
   const origin = new URL(env.HOME_ORIGIN);
-  if (origin.hostname === "localhost" || origin.hostname === "127.0.0.1") return origin;
+  if (isThisMachine(origin)) return origin;
   if (origin.protocol !== "https:") {
     console.error("HOME_ORIGIN must use https");
     return null;

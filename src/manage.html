@@ -6,7 +6,7 @@
 <title>OSapi manager</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231b2330'/%3E%3Cpath d='M39.61 48.61A21.5 21.5 0 1 0 24.39 48.61L26.32 39.64A12.5 12.5 0 1 1 37.68 39.64Z' fill='%23fff'/%3E%3Cpath d='M29.25 32.700a6.500 6.500 0 1 1 5.500 0L38 56a1 1 0 0 1-1 1.100H27A1 1 0 0 1 26 56z' fill='%236ea8ff'/%3E%3C/svg%3E">
 <style nonce="__NONCE__">
-  @font-face { font-family: "OSapi Sans"; src: url(/font.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "OSapi Sans"; src: url(__BASE__/font.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
   :root {
     color-scheme: light dark;
     --bg: light-dark(#f2f4f8, #0e131b); --card: light-dark(#fff, #171e29); --well: light-dark(#f6f8fb, #0f151e);
@@ -263,7 +263,7 @@
       <div class="menu" id="activity"></div>
     </details>
     <details class="me">
-      <summary aria-label="Your account"><span class="face" id="face"><img src="/cloudflare.png" alt="" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1b2330"/><path d="M39.61 48.61A21.5 21.5 0 1 0 24.39 48.61L26.32 39.64A12.5 12.5 0 1 1 37.68 39.64Z" fill="#fff"/><path d="M29.25 32.700a6.500 6.500 0 1 1 5.500 0L38 56a1 1 0 0 1-1 1.100H27A1 1 0 0 1 26 56z" fill="#6ea8ff"/></svg></span><span id="account">Account</span></summary>
+      <summary aria-label="Your account"><span class="face" id="face"><img src="__BASE__/cloudflare.png" alt="" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1b2330"/><path d="M39.61 48.61A21.5 21.5 0 1 0 24.39 48.61L26.32 39.64A12.5 12.5 0 1 1 37.68 39.64Z" fill="#fff"/><path d="M29.25 32.700a6.500 6.500 0 1 1 5.500 0L38 56a1 1 0 0 1-1 1.100H27A1 1 0 0 1 26 56z" fill="#6ea8ff"/></svg></span><span id="account">Account</span></summary>
       <div class="menu">
         <p class="soft" id="provider"></p>
         <strong id="account-name"></strong>
@@ -332,15 +332,16 @@
       <button type="button" class="primary" id="add-backend">Add backend</button>
     </div>
     <div class="card setup" id="backend-setup" hidden>
-      <h2>Connect OSapi Home first</h2>
-      <p class="soft">It's the part on your server that sends each call to the right backend.</p>
+      <h2>Connect your container first</h2>
+      <p class="soft">It's the part at home that sends each call to the right backend.</p>
       <ol>
-        <li>Install it on your server. It ends with a secret.</li>
-        <li>Point your tunnel at it.</li>
-        <li>Add the secret to your Worker's settings as <code>HOME_SECRET</code>.</li>
+        <li>Run the installer in your container. It ends with an address and a secret.</li>
+        <li>In Cloudflare, add the container's IP to your tunnel.</li>
+        <li>Select <b>Connect</b> and enter the address and secret.</li>
       </ol>
-      <button type="button" data-docs="setup-home">Show me how</button>
+      <span class="buttons"><button type="button" class="primary" data-open="container-dialog">Connect</button><button type="button" data-docs="setup-home">Show me how</button></span>
     </div>
+    <div class="address" id="container-line" hidden><span class="soft">Your container</span> <strong id="container"></strong> <button type="button" class="link" data-open="container-dialog">Change</button></div>
     <div class="card panel" id="backends-table"></div>
   </section>
 
@@ -438,12 +439,24 @@ __DOCS__
   </form>
 </dialog>
 
+<dialog id="container-dialog" aria-labelledby="container-title">
+  <form>
+    <h2 id="container-title">Connect your container</h2>
+    <label>Address <input name="address" maxlength="300" required placeholder="192.168.1.20:8080" autocomplete="off" inputmode="url" aria-describedby="container-help"></label>
+    <p class="soft" id="container-help">The container's IP on your network, and port 8080. The installer shows it.</p>
+    <label>Secret <input name="secret" type="password" maxlength="200" autocomplete="off" aria-describedby="secret-help"></label>
+    <p class="soft" id="secret-help"></p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Connect</button></div>
+  </form>
+</dialog>
+
 <dialog id="backend-dialog" aria-labelledby="backend-title">
   <form>
     <h2 id="backend-title"></h2>
     <label>Name <input name="name" maxlength="60" required placeholder="Game server" autocomplete="off"></label>
     <label>Address <input name="address" maxlength="300" required placeholder="192.168.1.50:3000" autocomplete="off" inputmode="url" aria-describedby="backend-help"></label>
-    <p class="soft" id="backend-help">The IP and port it runs on. For a program on the same machine as OSapi Home, use <code>127.0.0.1</code> and its port.</p>
+    <p class="soft" id="backend-help">The IP and port it runs on. For a program in the same container as OSapi Home, use <code>127.0.0.1</code> and its port.</p>
     <p class="error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>
@@ -503,7 +516,7 @@ __DOCS__
     home_redirects: "Home server only sends redirects",
     home_secret_wrong: "OSapi Home refused the secret",
     home_part_missing: "OSapi Home isn't answering",
-    gateway_misconfigured: "Gateway is not set up yet",
+    gateway_misconfigured: "Your container isn't connected yet",
   };
   const ACCESS = { public: ["Anyone", "warn"], private: ["Allowed IP or key", "good"], key: ["Key only", "good"] };
   const VIEWS = ["overview", "services", "ips", "domains", "routes", "backends", "problems"];
@@ -539,13 +552,15 @@ __DOCS__
   }
 
   async function api(path, method = "GET", body) {
-    const res = await fetch("/api/" + path, {
+    const res = await fetch("__BASE__/api/" + path, {
       method,
       redirect: "error",
-      headers: body ? { "content-type": "application/json" } : {},
+      headers: { "x-osapi-page": "__TOKEN__", ...(body && { "content-type": "application/json" }) },
       body: body && JSON.stringify(body),
     }).catch(() => { throw new Error("Could not reach the manager. Reload the page to sign in again."); });
     const data = await res.json().catch(() => ({}));
+    // The page has been open for hours. Loading it again makes it work again.
+    if (data.error === "page_expired" && performance.now() > 10_000) location.reload();
     if (!res.ok) throw new Error(data.message ?? "That did not work (" + (data.error ?? res.status) + ").");
     return data;
   }
@@ -818,9 +833,11 @@ __DOCS__
   }
 
   function renderBackends() {
-    const { backends, routes, hasSecret } = state;
-    $("backend-setup").hidden = hasSecret;
-    $("backends-table").hidden = !hasSecret && backends.length === 0;
+    const { backends, routes, connected, container } = state;
+    $("backend-setup").hidden = connected;
+    $("container-line").hidden = !connected;
+    $("container").textContent = container ?? "reached through HOME_ORIGIN";
+    $("backends-table").hidden = !connected && backends.length === 0;
     table("backends-table", ["Name", "Address", "Used by", "Status", ""], backends.map((b) => {
       const used = [...new Set(routes.filter((r) => r.backend === b.id).map((r) => r.path))];
       const [text, className] = { true: ["Online", "good"], false: ["Offline", "bad"] }[online[b.id]] ?? ["Not checked", "soft"];
@@ -837,9 +854,9 @@ __DOCS__
     $("backend-alert").textContent = down.length === 1 ? "Offline" : `${down.length} offline`;
     live("backends", backends.length === 0 ? "You have no backends yet."
       : down.length ? `${down.map((b) => b.name).join(", ")} ${down.length === 1 ? "is" : "are"} offline.` : `You have ${backends.length} ${backends.length === 1 ? "backend" : "backends"}.`, down.length ? "bad" : backends.length ? "good" : "");
-    live("secret", hasSecret ? "It's set." : "It isn't set yet.", hasSecret ? "good" : "warn");
-    live("home-host", state.homeOrigin?.includes(".") && !/^[\d.:]+$/.test(state.homeOrigin) ? state.homeOrigin : "home-api.example.com");
-    live("manage-host", location.hostname === "localhost" ? "manage.example.com" : location.host);
+    live("container", container ? `You're connected to ${container}.` : connected ? "You're connected through HOME_ORIGIN." : "You're not connected yet.", connected ? "good" : "warn");
+    live("container-ip", container?.replace(/:\d+$/, "") ?? "192.168.1.20");
+    live("manage-host", location.hostname === "localhost" ? "api.example.com/manage" : location.host + "__BASE__");
   }
 
   let editingBackend = null;
@@ -861,11 +878,11 @@ __DOCS__
       title = HOME[h.state] ?? h.state;
       online = Object.fromEntries((h.backends ?? []).map((b) => [b.id, b.online]));
       detail = ok ? `Answered in ${h.ms} ms.`
-        : { home_offline: "Check the server, your API and the tunnel.", home_auth_failed: "Check the service token and its policy.",
-            home_secret_wrong: "HOME_SECRET in your Worker's settings isn't the one on your server.",
-            home_part_missing: "Something else answered. Point your tunnel at OSapi Home, not at a reverse proxy, and run its installer again.",
+        : { home_offline: state?.container ? "Check that the container is running, and that its IP is on your tunnel's routes in Cloudflare." : "Check the container and the tunnel.", home_auth_failed: "Check the service token and its policy.",
+            home_secret_wrong: "The secret isn't the one in your container. Change it on the Backends tab.",
+            home_part_missing: "Something else answered at that address. Check it on the Backends tab, and run the installer in the container again.",
             home_redirects: "Calls are sent back to the same address and never reach your API. Check that HOME_ORIGIN goes to your tunnel, not to a reverse proxy.",
-            gateway_misconfigured: "Check HOME_ORIGIN, ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET in your Worker's settings." }[h.state] ?? "";
+            gateway_misconfigured: "Connect your container on the Backends tab." }[h.state] ?? "";
       if (ok && (h.status === 401 || h.status === 403)) detail += ` It replied with ${h.status}, so check the service token if calls fail.`;
     } catch { /* The title already says it. */ }
     $("check-home").disabled = false;
@@ -1027,6 +1044,11 @@ __DOCS__
     toast(editing ? "Route saved. It takes a few seconds to apply." : "Route added. It takes a few seconds to apply.");
   });
   $("add-route").addEventListener("click", () => editRoute(null));
+  onSubmit($("container-dialog"), async (data) => {
+    await api("container", "POST", { address: data.get("address"), secret: data.get("secret") });
+    toast("Saved. Checking the container...");
+    setTimeout(checkHome);
+  });
   $("add-backend").addEventListener("click", () => editBackend(null));
   onSubmit($("backend-dialog"), async (data) => {
     await api("backends", "POST", { id: editingBackend?.id, name: data.get("name"), address: data.get("address") });
@@ -1065,6 +1087,13 @@ __DOCS__
   }
   for (const button of document.querySelectorAll("[data-open]")) {
     button.addEventListener("click", () => showDialog(button.dataset.open));
+  }
+  // After the one above, which empties the form.
+  for (const button of document.querySelectorAll("[data-open=container-dialog]")) {
+    button.addEventListener("click", () => {
+      $("container-dialog").querySelector("form").elements.address.value = state.container ?? "";
+      $("secret-help").textContent = state.container ? "Leave this empty to keep the one you have." : "The installer shows it. To see it again, run cat /etc/osapi/secret in the container.";
+    });
   }
   $("change-address").addEventListener("click", () => {
     const input = $("address-dialog").querySelector("input");

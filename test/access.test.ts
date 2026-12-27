@@ -5,7 +5,8 @@ import { parseBackend } from "../src/backends.ts";
 import { defineConfig, type Route } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
 import { ipInRange, rangeProblem } from "../src/ip.ts";
-import { handleManage, isManageHost } from "../src/manage.ts";
+import { handleManage, managerAt } from "../src/manage.ts";
+import { keepApart, wouldControl } from "../src/page.ts";
 import { parseAddress, PUBLIC_ADDRESS, rememberAddress } from "../src/address.ts";
 import { placeRoute } from "../src/routes.ts";
 import { isNewer } from "../src/update.ts";
@@ -59,14 +60,20 @@ async function jwt(claims: object = {}, header: object = {}) {
   const signed = `${b64(JSON.stringify({ alg: "RS256", kid: "k1", ...header }))}.${b64(JSON.stringify(body))}`;
   return `${signed}.${b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", signing.privateKey, new TextEncoder().encode(signed)))}`;
 }
-async function manage(method: string, path: string, body?: object, headers: Record<string, string> = {}) {
-  return handleManage(new Request(MANAGE + path, {
+const TAB = { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" };
+/** Opens the manager's page in a tab, as a browser does, and returns the token in it. */
+async function pageToken(at = MANAGE, login?: string): Promise<string> {
+  const page = await handleManage(new Request(at, { headers: { "cf-access-jwt-assertion": login ?? await jwt(), ...TAB } }), env, cfg, files);
+  return /token=([^<]*)/.exec(await page.text())?.[1] ?? "";
+}
+async function manage(method: string, path: string, body?: object, headers: Record<string, string> = {}, at = MANAGE) {
+  return handleManage(new Request(at + path, {
     method,
     body: body && JSON.stringify(body),
-    headers: { "cf-access-jwt-assertion": await jwt(), origin: MANAGE, ...headers },
+    headers: { "cf-access-jwt-assertion": await jwt(), origin: new URL(at).origin, "x-osapi-page": await pageToken(at), ...headers },
   }), env, cfg, files);
 }
-const files = { page: "<p>__NONCE__</p>", font: new ArrayBuffer(4), cloudflare: new ArrayBuffer(4) };
+const files = { page: "<p>__NONCE__ __BASE__ token=__TOKEN__</p>", docs: "", font: new ArrayBuffer(4), cloudflare: new ArrayBuffer(4) };
 const newKey = async (paths: string[] = []) =>
   ((await (await manage("POST", "/api/keys", { name: "bot", paths })).json()) as { key: string }).key;
 
@@ -167,7 +174,7 @@ test("a broad route above a stricter one is rejected", () => {
 
 test("the manager only accepts a valid Access token", async () => {
   const status = async (token?: string) =>
-    (await handleManage(new Request(`${MANAGE}/api/state`, { headers: token ? { "cf-access-jwt-assertion": token } : {} }), env, cfg, files)).status;
+    (await handleManage(new Request(`${MANAGE}/font.woff2`, { headers: token ? { "cf-access-jwt-assertion": token } : {} }), env, cfg, files)).status;
   assert.equal(await status(await jwt()), 200);
   assert.equal(await status(), 403);
   assert.equal(await status("a.b.c"), 403);
@@ -187,14 +194,104 @@ test("the manager only accepts a valid Access token", async () => {
   }
 });
 
-test("only the manager's own hostname opens it", () => {
-  const is = (host: string, value?: string) => isManageHost(host, { MANAGE_HOST: value } as never);
-  assert.ok(is("manage.test", "manage.test"));
-  assert.ok(is("manage.test", " https://Manage.test/ "));
-  assert.ok(!is("api.test", "manage.test"));
-  assert.ok(!is("osapi.me.workers.dev", "manage.test"));
-  assert.ok(!is("", ""));
-  assert.ok(!is("api.test"));
+test("the manager is only at its own address, or its own path", () => {
+  const at = (url: string, value?: string) => { const m = managerAt(new URL(url), { MANAGE_HOST: value } as never); return m && (m.isHere ? `here${m.base}` : "shares the host"); };
+  assert.equal(at("https://manage.test/x", "manage.test"), "here");
+  assert.equal(at("https://manage.test/", " https://Manage.test/ "), "here");
+  for (const url of ["https://api.test/", "https://osapi.me.workers.dev/"]) assert.equal(at(url, "manage.test"), null, url);
+  assert.equal(at("https://api.test/"), null);
+  assert.equal(at("https://api.test/", ""), null);
+
+  const shared = "https://api.test/manage/";
+  for (const path of ["/manage", "/manage/", "/manage/api/state"]) assert.equal(at(`https://api.test${path}`, shared), "here/manage", path);
+  for (const path of ["/", "/management", "/manage.html", "/api/manage", "/manage/../api/posts", "/%6danage", "//manage"]) assert.equal(at(`https://api.test${path}`, shared), "shares the host", path);
+  assert.equal(at("https://other.test/manage", shared), null);
+});
+
+test("only a tab gets the manager's page, and only its page can use the manager", async () => {
+  const at = "https://api.test/manage";
+  env = { ...(env as object), MANAGE_HOST: "api.test/manage" } as never;
+  const login = { "cf-access-jwt-assertion": await jwt() };
+  const open = async (headers: Record<string, string>) => handleManage(new Request(at, { headers: { ...login, ...headers } }), env, cfg, files);
+  const page = await open(TAB);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("cross-origin-opener-policy"), "same-origin");
+  assert.match(await page.text(), / \/manage token=\d{10}\.[0-9a-f]{64}</);
+  // fetch(), a frame, a link preload and an old browser.
+  for (const h of [{ "sec-fetch-dest": "empty", "sec-fetch-mode": "cors" }, { "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate" }, { "sec-fetch-dest": "document", "sec-fetch-mode": "no-cors" }, {}]) {
+    assert.equal((await open(h as Record<string, string>)).status, 403, JSON.stringify(h));
+  }
+
+  // A script on the same address has the login and the right origin, but not the token.
+  const use = async (token: string, method = "GET", path = "/api/state") => (await manage(method, path, method === "POST" ? { address: "x.test" } : undefined, { "x-osapi-page": token }, at)).status;
+  const token = await pageToken(at);
+  assert.equal(await use(token), 200);
+  assert.equal(await use(token, "POST", "/api/address"), 200);
+  const [until, signature] = token.split(".");
+  const other = await pageToken(at, await jwt({ email: "someone@else" }));
+  for (const bad of ["", "x", `${Number(until) + 1}.${signature}`, `${until}.${"0".repeat(64)}`, other]) {
+    assert.equal(await use(bad), 401, bad);
+    assert.equal(await use(bad, "POST", "/api/address"), 401, bad);
+  }
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 13 * 3600_000 });
+  try { assert.equal(await use(token), 401, "the page has to be loaded again after a while"); } finally { mock.timers.reset(); }
+
+  assert.match(((await (await manage("POST", "/api/routes", { path: "/manage/x", methods: ["GET"], access: "public" }, {}, at)).json()) as { message: string }).message, /where this manager is/);
+});
+
+test("on a shared address, your API can't hold on to the manager", () => {
+  const safe = keepApart(new Response("page", { status: 201, headers: { "cross-origin-opener-policy": "same-origin", "service-worker-allowed": "/", "x-other": "kept" } }));
+  assert.deepEqual([safe.status, [...safe.headers.keys()].filter((k) => k !== "content-type")], [201, ["x-other"]]);
+  const worker = (path: string, base = "/manage", headers: Record<string, string> = { "service-worker": "script" }) => wouldControl(new Request(`https://api.test${path}`, { headers }), base);
+  assert.ok(worker("/sw.js"));
+  assert.ok(worker("/tools/sw.js", "/tools/manage"));
+  assert.ok(!worker("/casino/sw.js"));
+  assert.ok(!worker("/sw.js", "/manage", {}));
+});
+
+test("the container is reached over the private network", async () => {
+  const calls: { url: string; headers: Headers }[] = [];
+  let answer: () => Response = () => new Response("from the container", { headers: { "x-osapi-home": "1" } });
+  const HOME_NETWORK = { fetch: async (url: URL, init: RequestInit) => { calls.push({ url: String(url), headers: new Headers(init.headers) }); return answer(); } };
+  const secret = "a1b2".repeat(16);
+  const save = async (body: object) => { const res = await manage("POST", "/api/container", body); return { status: res.status, ...((await res.json()) as { message?: string }) }; };
+  const load = async () => (await manage("GET", "/api/state")).text();
+  env = { DB: db, MANAGE_TEAM: TEAM, MANAGE_AUD: AUD } as never;
+  assert.match((await save({ address: "192.168.1.20:8080", secret })).message!, /Update it/);
+  assert.match(await load(), /"connected":false,"container":null/);
+  assert.deepEqual(await (await call("/api/open")).json(), { error: "gateway_misconfigured" });
+
+  // An old address and its lock are still set. The container takes over from them.
+  env = { ...(env as object), HOME_NETWORK, HOME_ORIGIN: "https://home-api.test", ACCESS_CLIENT_ID: "id", ACCESS_CLIENT_SECRET: "lock", HOME_SECRET: "old" } as never;
+  for (const [address, why] of [["8.8.8.8:8080", /home network/], ["127.0.0.1:8080", /hostname -I/], ["https://192.168.1.20", /https/], ["osapi.lan", /Names/]] as const) {
+    assert.match((await save({ address, secret })).message!, why, address);
+  }
+  assert.match((await save({ address: "192.168.1.20" })).message!, /Paste the secret/);
+  assert.match((await save({ address: "192.168.1.20", secret: "short" })).message!, /whole secret/);
+  assert.equal((await save({ address: " 192.168.1.20 ", secret: ` ${secret} ` })).status, 200);
+  const state = await load();
+  assert.match(state, /"connected":true,"container":"192\.168\.1\.20:8080"/);
+  assert.ok(!state.includes(secret), "the manager never shows the secret again");
+
+  forwarded = undefined;
+  assert.equal(await (await call("/api/open?a=1")).text(), "from the container");
+  assert.equal(calls.at(-1)!.url, "http://192.168.1.20:8080/api/open?a=1");
+  assert.equal(calls.at(-1)!.headers.get("cf-access-client-secret"), null);
+  assert.equal(forwarded, undefined, "nothing goes to the old address");
+
+  const { id } = (await (await manage("POST", "/api/backends", { name: "Casino", address: "192.168.1.50:3000" })).json()) as { id: string };
+  await manage("POST", "/api/routes", { path: "/casino/*", methods: ["GET"], access: "public", backend: id });
+  await call("/casino/spin");
+  assert.equal(calls.at(-1)!.headers.get("x-osapi-secret"), secret);
+  assert.equal(calls.at(-1)!.headers.get("x-osapi-backend"), "http://192.168.1.50:3000");
+  assert.deepEqual(((await (await manage("GET", "/api/home")).json()) as { state: string; backends: unknown[] }).backends, [{ id, online: true }]);
+
+  // Moving the container keeps the secret.
+  assert.equal((await save({ address: "192.168.1.30:8080", secret: "" })).status, 200);
+  await call("/casino/spin");
+  assert.deepEqual([calls.at(-1)!.url, calls.at(-1)!.headers.get("x-osapi-secret")], ["http://192.168.1.30:8080/casino/spin", secret]);
+  answer = () => { throw new Error("no route to host"); };
+  assert.deepEqual(await (await call("/casino/spin")).json(), { error: "home_offline" });
 });
 
 test("changes from another site are refused", async () => {
@@ -458,7 +555,7 @@ test("a server that only redirects to itself is not online", async () => {
   const state = async (location: string, headers: Record<string, string> = {}) => {
     const fake = mock.method(globalThis, "fetch", async () => new Response(null, { status: 301, headers: { location, ...headers } }));
     // Local, so the check itself is the only thing that is fetched.
-    const res = await handleManage(new Request("http://localhost/api/home"), { ...(env as object), MANAGE_HOST: "localhost" } as never, cfg, {} as never);
+    const res = await manage("GET", "/api/home", undefined, {}, "http://localhost");
     fake.mock.restore();
     return ((await res.json()) as { state: string }).state;
   };
@@ -499,7 +596,7 @@ test("backends: only addresses on the home network", () => {
 
 test("backends: a route is sent to the one you picked", async () => {
   env = { ...(env as object), HOME_SECRET: "s3cret" } as never;
-  type State = { hasSecret: boolean; backends: { id: string; name: string; address: string }[]; routes: { id: string; path: string; backend: string | null }[]; activity: { what: string }[] };
+  type State = { connected: boolean; backends: { id: string; name: string; address: string }[]; routes: { id: string; path: string; backend: string | null }[]; activity: { what: string }[] };
   const load = async () => (await (await manage("GET", "/api/state")).json()) as State;
   const save = async (what: string, body: object) => { const r = await manage("POST", `/api/${what}`, body); return { status: r.status, ...(await r.json() as { message?: string; id?: string }) }; };
   const route = async (path: string) => (await load()).routes.find((r) => r.path === path)!;
@@ -544,7 +641,7 @@ test("backends: a route is sent to the one you picked", async () => {
   forwarded = undefined;
   assert.deepEqual(await (await call("/api/open")).json(), { error: "gateway_misconfigured" });
   assert.equal(forwarded, undefined);
-  assert.equal((await load()).hasSecret, false);
+  assert.equal((await load()).connected, false);
 });
 
 test("versions compare by number", () => {

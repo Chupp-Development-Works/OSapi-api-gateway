@@ -84,7 +84,7 @@ async function answer(
     console.error("the backend of this route does not exist", match.route.path);
     return gatewayError(500, "gateway_misconfigured");
   }
-  const result = await proxyToHome(request, env, cfg.timeoutMs, caller, backend);
+  const result = await proxyToHome(request, env, cfg.timeoutMs, caller, backend, rules.container);
   if (result.problem) background(logEvent(env.DB, result.problem satisfies EventKind, request));
   if (caller === "view") {
     // Keeps the link out of caches, and out of what other sites are told.
