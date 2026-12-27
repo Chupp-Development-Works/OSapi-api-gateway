@@ -16,6 +16,12 @@ export interface Route {
   methods: Method[];
   /** Defaults to "private". */
   access?: Access;
+  /**
+   * The services and IPs that may call it, by id. Chosen in the manager. Left out means
+   * any of them, and an empty list means none.
+   */
+  keys?: string[];
+  ips?: string[];
 }
 
 export interface GatewayConfig {

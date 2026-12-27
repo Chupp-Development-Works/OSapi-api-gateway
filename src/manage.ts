@@ -6,7 +6,7 @@ import { rangeProblem } from "./ip.ts";
 import { verifyAccessJwt } from "./jwt.ts";
 import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
 import { matchRoute } from "./router.ts";
-import { placeRoute, readRules, routeId, saveDomains, saveRoutes, toId } from "./routes.ts";
+import { forget, placeRoute, readRules, routeId, saveDomains, saveRoutes, toId } from "./routes.ts";
 import { withTables } from "./schema.ts";
 import { isNewer, latestVersion, version } from "./update.ts";
 import { createViewToken, VIEW_MINUTES, VIEW_PARAM } from "./view.ts";
@@ -78,7 +78,10 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
   if (request.method === "DELETE" && id) {
     if (collection === "keys") {
       const gone = await env.DB.prepare("DELETE FROM service_keys WHERE id = ? RETURNING name").bind(id).first<{ name: string }>();
-      if (gone) await log(`Revoked the key for ${gone.name}`);
+      if (gone) {
+        await forget(env.DB, (await readRules(env.DB, cfg)).routes, "keys", id);
+        await log(`Revoked the key for ${gone.name}`);
+      }
       return gone ? json({ ok: true }) : gatewayError(404, "not_found");
     }
     if (collection === "domains") {
@@ -99,7 +102,10 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
     }
     if (collection === "ips") {
       const gone = await env.DB.prepare("DELETE FROM allowed_ips WHERE id = ? RETURNING range, label").bind(id).first<{ range: string; label: string }>();
-      if (gone) await log(`Removed the IP ${gone.range} (${gone.label})`);
+      if (gone) {
+        await forget(env.DB, (await readRules(env.DB, cfg)).routes, "ips", id);
+        await log(`Removed the IP ${gone.range} (${gone.label})`);
+      }
       return gone ? json({ ok: true }) : gatewayError(404, "not_found");
     }
   }
@@ -134,7 +140,7 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
     account,
     version,
     yourIp: request.headers.get("cf-connecting-ip"),
-    routes: routes.map((r) => ({ id: routeId(r), path: r.path, methods: r.methods, access: r.access ?? "private" })),
+    routes: routes.map((r) => ({ id: routeId(r), path: r.path, methods: r.methods, access: r.access ?? "private", keys: r.keys ?? null, ips: r.ips ?? null })),
     domains: domains.map((domain) => ({ id: toId(domain), domain })),
     keys: (keys!.results as { paths: string }[]).map((k) => ({ ...k, paths: JSON.parse(k.paths) })),
     ips: ips!.results,
@@ -164,13 +170,19 @@ async function addKey(input: Record<string, unknown>, env: Env, cfg: GatewayConf
   const name = text(input.name, 60);
   if (!name) return invalid("Give the key a name of up to 60 characters.");
   const paths = input.paths;
-  const known = new Set((await readRules(env.DB, cfg)).routes.map((r) => r.path));
+  const { routes } = await readRules(env.DB, cfg);
+  const known = new Set(routes.map((r) => r.path));
   if (!Array.isArray(paths) || !paths.every((p) => known.has(p))) return invalid("Choose routes from the list.");
 
   const key = createKey();
+  const id = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO service_keys (id, name, hash, paths, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), name, await hashKey(key), JSON.stringify([...new Set(paths)]), now())
+    .bind(id, name, await hashKey(key), JSON.stringify([...new Set(paths)]), now())
     .run();
+  // A route picked by name has to let the new service in, also when it only allows some.
+  if (routes.some((r) => r.keys && paths.includes(r.path))) {
+    await saveRoutes(env.DB, routes.map((r) => (r.keys && paths.includes(r.path) ? { ...r, keys: [...r.keys, id] } : r)));
+  }
   await log(`Made a key for ${name}`);
   return json({ key }, 201);
 }
@@ -197,7 +209,20 @@ async function addIp(input: Record<string, unknown>, env: Env, log: Log): Promis
 }
 
 const ACCESS_NAMES: Record<Access, string> = { private: "allowed IP or key", key: "key only", public: "anyone" };
-const describe = (r: Route) => `${r.path} (${r.methods.join(", ")}, ${ACCESS_NAMES[r.access ?? "private"]})`;
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const describe = (r: Route) => {
+  const only = [r.keys && count(r.keys.length, "service"), r.ips && count(r.ips.length, "IP")].filter(Boolean);
+  return `${r.path} (${[r.methods.join(", "), ACCESS_NAMES[r.access ?? "private"], ...only].join(", ")})`;
+};
+
+/** Checks a list of ids from the route form. Null means any of them. */
+async function chosenIds(value: unknown, db: D1Database, table: "service_keys" | "allowed_ips"): Promise<string[] | null | undefined> {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value)) return undefined;
+  const { results } = await db.prepare(`SELECT id FROM ${table}`).all<{ id: string }>();
+  const known = new Set(results.map((row) => row.id));
+  return value.every((id) => known.has(id)) ? [...new Set(value as string[])] : undefined;
+}
 
 /** Adds a route, or changes the one named by `id`. */
 async function saveRoute(input: Record<string, unknown>, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
@@ -208,12 +233,26 @@ async function saveRoute(input: Record<string, unknown>, env: Env, cfg: GatewayC
   // In a fixed order, so the same route always gets the same id.
   const route: Route = { path: text(input.path, 300) ?? "", methods: METHODS.filter((m) => chosen.includes(m)), access };
 
+  if (access !== "public") {
+    const keys = await chosenIds(input.keys, env.DB, "service_keys");
+    const ips = access === "private" ? await chosenIds(input.ips, env.DB, "allowed_ips") : [];
+    if (keys === undefined || ips === undefined) return invalid("A service or IP you picked is gone. Close this and look again.");
+    if (keys?.length === 0 && ips?.length === 0) {
+      return invalid(access === "key" ? "Pick at least one service, or nobody can call this." : "Pick at least one service or IP, or nobody can call this.");
+    }
+    if (keys) route.keys = keys;
+    if (ips && access === "private") route.ips = ips;
+  }
+
   const { routes } = await readRules(env.DB, cfg);
   const before = id ? routes.find((r) => routeId(r) === id) : undefined;
   if (id && !before) return invalid("That route was changed or removed somewhere else. Close this and look again.");
   const placed = placeRoute(routes.filter((r) => r !== before), route);
   if (typeof placed === "string") return invalid(placed);
-  await saveRoutes(env.DB, placed, before && { from: before.path, to: route.path });
+  await saveRoutes(env.DB, placed, {
+    renamed: before && { from: before.path, to: route.path },
+    picked: route.keys && { path: route.path, keys: route.keys },
+  });
   await log(before ? `Changed the route ${describe(before)} to ${describe(route)}` : `Added the route ${describe(route)}`);
   return json({ ok: true }, before ? 200 : 201);
 }

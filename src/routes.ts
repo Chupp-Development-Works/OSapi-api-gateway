@@ -69,20 +69,38 @@ export function placeRoute(routes: Route[], route: Route): Route[] | string {
   return routes.toSpliced(at, 0, route);
 }
 
-/** Saves the routes. If a path was renamed, keys limited to the old one move along. */
-export async function saveRoutes(db: D1Database, routes: Route[], renamed?: { from: string; to: string }): Promise<void> {
-  const statements = [
-    db.prepare(SAVE).bind("routes", JSON.stringify(routes)),
-  ];
-  if (renamed && renamed.from !== renamed.to && !routes.some((r) => r.path === renamed.from)) {
+interface KeyChanges {
+  /** Keys limited to a path that was renamed move along. */
+  renamed?: { from: string; to: string };
+  /** Services picked for a route have to be allowed to use it. */
+  picked?: { path: string; keys: string[] };
+}
+
+export async function saveRoutes(db: D1Database, routes: Route[], { renamed, picked }: KeyChanges = {}): Promise<void> {
+  const statements = [db.prepare(SAVE).bind("routes", JSON.stringify(routes))];
+  const moves = renamed && renamed.from !== renamed.to && !routes.some((r) => r.path === renamed.from);
+  if (moves || picked?.keys.length) {
     const { results } = await db.prepare("SELECT id, paths FROM service_keys").all<{ id: string; paths: string }>();
     for (const key of results) {
-      const paths: string[] = JSON.parse(key.paths);
-      if (!paths.includes(renamed.from)) continue;
-      const moved = [...new Set(paths.map((p) => (p === renamed.from ? renamed.to : p)))];
-      statements.push(db.prepare("UPDATE service_keys SET paths = ? WHERE id = ?").bind(JSON.stringify(moved), key.id));
+      const before: string[] = JSON.parse(key.paths);
+      // An empty list means every route, so there is nothing to add to it.
+      if (before.length === 0) continue;
+      const after = new Set(before.map((p) => (moves && p === renamed.from ? renamed.to : p)));
+      if (picked?.keys.includes(key.id)) after.add(picked.path);
+      if (JSON.stringify([...after]) !== key.paths) {
+        statements.push(db.prepare("UPDATE service_keys SET paths = ? WHERE id = ?").bind(JSON.stringify([...after]), key.id));
+      }
     }
   }
   await db.batch(statements);
   cache.delete(db);
+}
+
+/**
+ * Takes a removed service or IP out of every route. A list that ends up empty stays
+ * empty: the route then lets none of them in, instead of all of them.
+ */
+export async function forget(db: D1Database, routes: Route[], list: "keys" | "ips", id: string): Promise<void> {
+  if (!routes.some((r) => r[list]?.includes(id))) return;
+  await saveRoutes(db, routes.map((r) => (r[list] ? { ...r, [list]: r[list].filter((x) => x !== id) } : r)));
 }

@@ -397,6 +397,61 @@ test("pages on allowed websites can call the API, others can't", async () => {
   assert.equal((await from("https://evil.test")).status, 200, "back to letting home decide");
 });
 
+test("a route can let in only the services and IPs you pick", async () => {
+  type State = { routes: { id: string; path: string; methods: string[]; access: string; keys: string[] | null; ips: string[] | null }[]; keys: { id: string; name: string; paths: string[] }[]; ips: { id: string; label: string }[] };
+  const load = async () => (await (await manage("GET", "/api/state")).json()) as State;
+  const add = async (name: string, paths: string[] = []) => {
+    const { key } = (await (await manage("POST", "/api/keys", { name, paths })).json()) as { key: string };
+    return { key, id: (await load()).keys.find((k) => k.name === name)!.id };
+  };
+  const save = async (body: object) => { const r = await manage("POST", "/api/routes", body); return { status: r.status, ...(await r.json() as { message?: string }) }; };
+  const route = async (path: string) => (await load()).routes.find((r) => r.path === path)!;
+  const use = async (path: string, key: string) => (await call(path, { "x-osapi-key": key })).status;
+  const from = async (path: string, ip: string) => (await call(path, { "cf-connecting-ip": ip })).status;
+
+  const [bot, backup] = [await add("bot"), await add("backup", ["/api/*"])];
+  for (const [range, label] of [["203.0.113.1", "Office"], ["203.0.113.2", "Home"]]) await manage("POST", "/api/ips", { range, label, days: null });
+  const saved = (await load()).ips;
+  const [home, office] = ["Home", "Office"].map((label) => saved.find((i) => i.label === label)!.id);
+
+  // Key only: one service. Its own limit is widened, so picking it is enough.
+  assert.equal((await save({ ...(await route("/api/secret")), keys: [backup.id], ips: null })).status, 200);
+  assert.equal(await use("/api/secret", backup.key), 200);
+  assert.equal(await use("/api/secret", bot.key), 403, "a key for every route is not a way around it");
+  assert.deepEqual((await load()).keys.find((k) => k.id === backup.id)!.paths, ["/api/*", "/api/secret"]);
+
+  // Allowed IP or key: any key, but one IP.
+  assert.equal((await save({ ...(await route("/api/*")), keys: null, ips: [office] })).status, 200);
+  assert.equal(await use("/api/other", bot.key), 200);
+  assert.equal(await from("/api/other", "203.0.113.1"), 200);
+  assert.equal(await from("/api/other", "203.0.113.2"), 403);
+  assert.equal((await save({ ...(await route("/api/*")), keys: [], ips: [home] })).status, 200, "IPs only");
+  assert.equal(await use("/api/other", bot.key), 403);
+  assert.equal(await from("/api/other", "203.0.113.2"), 200);
+
+  // Removing the last one leaves nobody, not everybody.
+  await manage("DELETE", `/api/ips/${home}`);
+  assert.deepEqual((await route("/api/*")).ips, []);
+  assert.equal(await from("/api/other", "203.0.113.1"), 403);
+  await manage("DELETE", `/api/keys/${backup.id}`);
+  assert.deepEqual((await route("/api/secret")).keys, []);
+  assert.equal(await use("/api/secret", bot.key), 403);
+
+  // A new service that names the route gets in. One for every route does not.
+  const named = await add("named", ["/api/secret"]);
+  const every = await add("every");
+  assert.equal(await use("/api/secret", named.key), 200);
+  assert.equal(await use("/api/secret", every.key), 403);
+
+  const secret = await route("/api/secret");
+  assert.match((await save({ ...secret, keys: [], ips: null })).message!, /at least one service/);
+  assert.match((await save({ ...(await route("/api/*")), keys: [], ips: [] })).message!, /service or IP/);
+  assert.match((await save({ ...secret, keys: ["made-up"] })).message!, /is gone/);
+  assert.match((await save({ ...secret, keys: "all" })).message!, /is gone/);
+  await save({ ...secret, access: "public", keys: [named.id] });
+  assert.equal((await route("/api/secret")).keys, null, "public routes keep no list");
+});
+
 test("versions compare by number", () => {
   assert.ok(isNewer("0.10.0", "0.9.9"));
   assert.ok(isNewer("1.0.0", "0.9.9"));

@@ -34,7 +34,7 @@ export async function authorize(
       .bind(await hashKey(key))
       .first<{ id: string; paths: string; last_used_at: number | null }>();
     const paths: string[] = row ? JSON.parse(row.paths) : [];
-    if (row && (paths.length === 0 || paths.includes(route.path))) {
+    if (row && (paths.length === 0 || paths.includes(route.path)) && (route.keys?.includes(row.id) ?? true)) {
       // Written at most hourly, to save database writes on busy keys.
       if ((row.last_used_at ?? 0) < now() - LAST_USED_RESOLUTION) {
         background(db.prepare("UPDATE service_keys SET last_used_at = ? WHERE id = ?").bind(now(), row.id).run());
@@ -46,10 +46,10 @@ export async function authorize(
   const ip = request.headers.get("cf-connecting-ip");
   if (access === "private" && ip) {
     const { results } = await db
-      .prepare("SELECT range FROM allowed_ips WHERE expires_at IS NULL OR expires_at > ?")
+      .prepare("SELECT id, range FROM allowed_ips WHERE expires_at IS NULL OR expires_at > ?")
       .bind(now())
-      .all<{ range: string }>();
-    if (results.some((r) => ipInRange(ip, r.range))) return "ip";
+      .all<{ id: string; range: string }>();
+    if (results.some((r) => (route.ips?.includes(r.id) ?? true) && ipInRange(ip, r.range))) return "ip";
   }
   return null;
 }

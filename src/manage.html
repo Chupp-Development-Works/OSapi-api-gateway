@@ -126,6 +126,9 @@
   legend { padding: 0; font-weight: 500; }
   fieldset label { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; font-weight: 400; overflow-wrap: anywhere; }
   .actions { display: flex; justify-content: end; gap: .6rem; margin-top: .25rem; }
+  /* Save stays in view when a form is taller than the window. */
+  dialog:has(> form) { padding-bottom: 0; }
+  dialog > form > .actions { position: sticky; bottom: 0; margin-top: -.5rem; padding-block: .75rem 1.5rem; background: var(--card); }
   .with-button { display: flex; gap: .5rem; }
   .with-button button { flex: none; }
   .secret { background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1rem; overflow-wrap: anywhere; }
@@ -256,6 +259,7 @@
     <fieldset id="key-routes"><legend>Routes it can use</legend>
       <label><input type="checkbox" id="every-route" checked> Every route, including ones added later</label>
       <div id="key-paths" hidden></div>
+      <p class="soft" id="limited-routes" hidden></p>
     </fieldset>
     <p class="error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Create key</button></div>
@@ -314,6 +318,14 @@
       <option value="private">Allowed IP or key</option><option value="key">Key only</option><option value="public">Anyone</option>
     </select></label>
     <p id="access-help"></p>
+    <fieldset id="route-keys"><legend>Which services</legend>
+      <label><input type="checkbox" id="any-key"> Any service</label>
+      <div id="key-choices"></div>
+    </fieldset>
+    <fieldset id="route-ips"><legend>Which IPs</legend>
+      <label><input type="checkbox" id="any-ip"> Any allowed IP</label>
+      <div id="ip-choices"></div>
+    </fieldset>
     <p class="error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>
@@ -381,6 +393,8 @@
   const code = (text) => el("code", text);
   const when = (seconds, empty) => seconds
     ? new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : empty;
+
+  const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: "medium" });
 
   function table(id, headings, rows, empty) {
     if (rows.length === 0) return $(id).replaceChildren(el("p", empty, { className: "empty" }));
@@ -468,18 +482,64 @@
     form.elements.path.value = route?.path ?? "/api/";
     form.elements.access.value = route?.access ?? "private";
     for (const box of form.querySelectorAll("[name=methods]")) box.checked = (route?.methods ?? ["GET"]).includes(box.value);
+    $("any-key").checked = !route?.keys;
+    $("any-ip").checked = !route?.ips;
+    choices("key-choices", state.keys.map((k) => [k.id, k.name]), route?.keys, "No services yet. Add one on the Services tab.");
+    choices("ip-choices", state.ips.map((i) => [i.id, `${i.label} (${i.range})`]), route?.ips, "No IPs yet. Add one on the IPs tab.");
     explainAccess();
     if (!route) form.elements.path.setSelectionRange(5, 5);
   }
   const ACCESS_HELP = {
-    private: "Callers need a service key, or an address on the IPs tab.",
+    private: "Callers need a service key, or an allowed IP. Either one is enough.",
     key: "Callers always need a service key.",
     public: "Anyone on the internet can call this, as often as they like.",
   };
+  function choices(id, options, picked, empty) {
+    $(id).replaceChildren(...(options.length ? options.map(([value, text]) => {
+      const label = el("label", el("input", "", { type: "checkbox", value, checked: picked?.includes(value) ?? false }));
+      label.append(text);
+      return label;
+    }) : [el("p", empty, { className: "soft" })]));
+  }
+  const pickedIn = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
+  // Null means any of them, so an empty choice has to stay an empty list.
+  const routeKeys = () => ($("any-key").checked ? null : pickedIn("key-choices"));
+  const routeIps = () => ($("any-ip").checked ? null : pickedIn("ip-choices"));
+
+  // "Discord bot, Office +2", or null when it is any of them.
+  function names(ids, list, name) {
+    if (!ids) return null;
+    const found = ids.map((id) => list.find((x) => x.id === id)).filter(Boolean).map(name);
+    return found.slice(0, 2).join(", ") + (found.length > 2 ? ` +${found.length - 2}` : "");
+  }
+  function whoCanCall(route) {
+    const [text, className] = ACCESS[route.access];
+    if (route.access === "public" || (!route.keys && !route.ips)) return [text, className];
+    const who = [names(route.keys, state.keys, (k) => k.name) ?? "any key"];
+    if (route.access === "private") who.push(names(route.ips, state.ips, (i) => i.label) ?? "any allowed IP");
+    const some = who.filter(Boolean).join(" or ");
+    return some ? [some[0].toUpperCase() + some.slice(1), className] : ["Nobody", "bad"];
+  }
+  // What a key really opens: its own limit, and the services each route allows.
+  function keyRoutes(key) {
+    const locked = state.routes.filter((r) => r.access !== "public");
+    const lets = (r) => !r.keys || r.keys.includes(key.id);
+    if (key.paths.length === 0) {
+      const not = [...new Set(locked.filter((r) => !lets(r)).map((r) => r.path))];
+      return not.length ? el("span", `Every route except ${not.slice(0, 2).join(", ")}${not.length > 2 ? ` +${not.length - 2}` : ""}`) : "Every route";
+    }
+    const open = key.paths.filter((p) => locked.some((r) => r.path === p && lets(r)));
+    return open.length ? code(open.join(", ")) : el("span", "None", { className: "warn" });
+  }
+
   function explainAccess() {
     const { value } = $("route-dialog").querySelector("[name=access]");
     $("access-help").textContent = ACCESS_HELP[value];
     $("access-help").className = value === "public" ? "warn" : "soft";
+    $("route-keys").hidden = value === "public";
+    $("route-ips").hidden = value !== "private";
+    $("key-choices").hidden = $("any-key").checked;
+    $("ip-choices").hidden = $("any-ip").checked;
   }
 
   let waitingFor = null;
@@ -579,7 +639,7 @@
     table("recent-table", EVENT_HEADINGS, events.slice(0, 5).map(eventRow), "No problems recorded.");
     renderEvents();
     table("keys-table", ["Service", "Routes", "Last used", "Added", ""], keys.map((k) => [
-      k.name, k.paths.length ? code(k.paths.join(", ")) : "Every route", when(k.last_used_at, "Never"), when(k.created_at),
+      k.name, keyRoutes(k), when(k.last_used_at, "Never"), day(k.created_at),
       removeButton("Revoke", k.name, `Revoke ${k.name}?`, "Its key stops working right away and cannot be restored.", "keys/" + k.id, "Key revoked"),
     ]), "No services yet. Add one to get its key.");
     table("ips-table", ["Address", "Label", "Allowed until", ""], ips.map((i) => [
@@ -594,12 +654,15 @@
         : "Pages on it can no longer call your API.", "domains/" + d.id, "Domain removed"),
     ]), "No domains yet. Until you add one, your API decides which websites can call it.");
     table("routes-table", ["Path", "Methods", "Who can call it", ""], routes.map((r) => {
-      const [text, className] = ACCESS[r.access];
+      const [text, className] = whoCanCall(r);
       return [routeLink(r), r.methods.join(", "), el("span", text, { className: "state " + className }), routeButtons(r)];
     }), "No routes, so nothing can reach your home server. Add one to start.");
 
     const limited = [...new Set(routes.filter((r) => r.access !== "public").map((r) => r.path))];
     $("key-routes").hidden = limited.length === 0;
+    const chosen = [...new Set(routes.filter((r) => r.keys).map((r) => r.path))];
+    $("limited-routes").hidden = chosen.length === 0;
+    $("limited-routes").textContent = `${chosen.join(", ")} only lets in services you picked, so choose ${chosen.length === 1 ? "it" : "them"} by name to include ${chosen.length === 1 ? "it" : "them"}.`;
     $("key-paths").replaceChildren(...limited.map((path) => {
       const label = el("label", el("input", "", { type: "checkbox", value: path }));
       label.append(code(path));
@@ -682,11 +745,13 @@
     toast("Domain allowed. It takes a few seconds to apply.");
   });
   onSubmit($("route-dialog"), async (data) => {
-    await api("routes", "POST", { id: editing?.id, path: data.get("path"), methods: data.getAll("methods"), access: data.get("access") });
+    await api("routes", "POST", { id: editing?.id, path: data.get("path"), methods: data.getAll("methods"), access: data.get("access"), keys: routeKeys(), ips: routeIps() });
     toast(editing ? "Route saved. It takes a few seconds to apply." : "Route added. It takes a few seconds to apply.");
   });
   $("add-route").addEventListener("click", () => editRoute(null));
   $("route-dialog").querySelector("[name=access]").addEventListener("change", explainAccess);
+  $("any-key").addEventListener("change", explainAccess);
+  $("any-ip").addEventListener("change", explainAccess);
   onSubmit($("path-dialog"), (data) => openPath(data.get("path")));
   onSubmit($("ip-dialog"), async (data) => {
     await api("ips", "POST", {

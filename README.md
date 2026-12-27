@@ -30,7 +30,7 @@ It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run
 - Keeps your page online when your server is off, and tells it that the server is offline
 - Keeps your server private. You don't open any ports, and your home IP stays hidden.
 - Only lets through the routes you list. Everything else stops at Cloudflare.
-- Makes each route private, key-only or open to anyone
+- Makes each route private, key-only or open to anyone, and lets you pick which services and IPs can call it
 - Gives every service its own key, which you can limit to certain routes and revoke
 - Lets you allow IP addresses, for a day or for good
 - Lets pages on the websites you choose call your API
@@ -212,7 +212,7 @@ Routes that don't answer `GET` can't be opened this way.
 
 ### IPs
 
-An allowed address can use private routes without a key. Everyone behind the same address gets in, and home and phone addresses change, so use keys for services.
+An allowed address can use private routes without a key, unless you [pick others for a route](#routes). Everyone behind the same address gets in, and home and phone addresses change, so use keys for services.
 
 ### Domains
 
@@ -233,7 +233,11 @@ Routes are what can reach your server. Nothing else gets through.
 
 1. On the **Routes** tab, select **Add route**, or **Edit** on one you have.
 2. Enter the path, and choose the methods it accepts.
-3. Choose who can call it, and save.
+3. Choose who can call it.
+4. For a private or key-only route, pick which services and IPs. Leave it on **Any** to let all of them in, including ones you add later.
+5. Save. It takes about 10 seconds to apply.
+
+When you pick a service, it can use the route right away, even if its key was limited to other routes. Services you didn't pick stay out, also when their key works on every route. If you revoke the last one you picked, nobody gets in until you choose again.
 
 If a service's key was limited to a path you rename, the key moves along. A specific route always goes before a broad one that covers it too, so you don't have to think about the order.
 
