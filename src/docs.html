@@ -91,7 +91,7 @@ docker compose exec home cat /secret/secret</code></pre>
         <h3>It says offline</h3>
         <p>The <a href="#overview">Overview</a> tab says why, with a short code from Cloudflare:</p>
         <dl>
-          <dt><code>destination_ip_unroutable</code>, <code>destination_not_found</code>, <code>timeout</code></dt><dd>Cloudflare found no way to the container's IP. Check <button type="button" class="link" data-docs="setup-tunnel">step 2</button>: the right IP, the right tunnel, and is the tunnel connected?</dd>
+          <dt><code>destination_ip_prohibited</code>, <code>destination_ip_unroutable</code>, <code>destination_not_found</code>, <code>timeout</code></dt><dd>Cloudflare found no way to the container's IP. Check <button type="button" class="link" data-docs="setup-tunnel">step 2</button>: the right IP, the right tunnel, the default virtual network, and is the tunnel connected?</dd>
           <dt><code>connection_refused</code></dt><dd>The tunnel works, but nothing answers there. Run the installer again with your tunnel's IP at the end, as in <button type="button" class="link" data-docs="setup-home">step 1</button>. Without that IP, the container only listens to itself.</dd>
           <dt><code>connection_timeout</code></dt><dd>The tunnel works, but the container doesn't answer. Check its IP and any firewall.</dd>
           <dt><code>dns_error</code></dt><dd><code>cloudflared</code> is older than 2025.7.0, or it can't use QUIC.</dd>

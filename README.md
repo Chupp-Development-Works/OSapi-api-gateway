@@ -357,7 +357,7 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 
 | Problem | What to do |
 | --- | --- |
-| "Home server is offline", or `home_offline` | The **Overview** tab says why, with a code from Cloudflare. `destination_ip_unroutable`, `destination_not_found` or `timeout`: check the IP and the tunnel in [step 2](#2-add-it-to-your-tunnel). `connection_refused`: run the installer again with your tunnel's IP at the end. `dns_error`: update `cloudflared` to 2025.7.0 or newer, and let it use UDP port 7844. |
+| "Home server is offline", or `home_offline` | The **Overview** tab says why, with a code from Cloudflare. `destination_ip_prohibited`, `destination_ip_unroutable`, `destination_not_found` or `timeout`: check the route in [step 2](#2-add-it-to-your-tunnel). `connection_refused`: run the installer again with your tunnel's IP at the end. `dns_error`: update `cloudflared` to 2025.7.0 or newer, and let it use UDP port 7844. |
 | "Your container isn't connected yet", or `gateway_misconfigured` | Do [step 4](#4-connect-them). |
 | "OSapi Home refused the secret", or `home_secret_wrong` | See the right one with `cat /etc/osapi/secret` in the container. Change it on the **Backends** tab. |
 | "OSapi Home isn't answering", or `home_part_missing` | Something else answered. Check the address on the **Backends** tab, and run the installer in the container again. |

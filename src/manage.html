@@ -875,7 +875,8 @@ __DOCS__
     connection_refused: "The tunnel works, but nothing answers at that address. Is it the container's IP? Is it running? Run the installer again with your tunnel's IP at the end.",
     connection_timeout: "The tunnel works, but the container doesn't answer. Check its IP, and any firewall in front of it.",
     timeout: NO_WAY, destination_unavailable: NO_WAY, destination_not_found: NO_WAY, destination_ip_unroutable: NO_WAY,
-    destination_ip_prohibited: "Cloudflare doesn't allow that IP. Check the container's address on the Backends tab.",
+    // Seen when no route covers the IP: a private one is then refused as an internet address.
+    destination_ip_prohibited: "Cloudflare has no route for that IP, most likely. In Cloudflare, go to Networking, Routes, Create route, Tunnel CIDR. Pick your tunnel and enter the container's IP with /32 at the end. Leave the virtual network on default.",
     dns_error: OLD_TUNNEL, dns_timeout: OLD_TUNNEL,
     http_request_denied: "A policy in your Cloudflare Zero Trust blocks it.",
     no_permission: "Cloudflare doesn't let OSapi use your network yet. In Docs, under \"3. Connect it\", see \"Give the deploy permission\".",
