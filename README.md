@@ -252,16 +252,16 @@ OSapi doesn't log your users in. Your API still has to check who may do what.
 
 Copies don't update themselves. Your settings are in Cloudflare and your keys and IPs are in the database, so an update doesn't touch them.
 
-**OSapi.** The manager shows the version you have, and tells you when there's a newer one. In a copy of your repository, run these. The first is only needed once.
+**OSapi.** The manager shows the version you have, and tells you when there's a newer one. In a copy of your repository on your computer, run these:
 
 ```sh
-git remote add osapi https://github.com/Chupp-Development-Works/OSapi-api-gateway
-git fetch osapi
-git merge osapi/main --allow-unrelated-histories
+curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/update.sh | sh
 git push
 ```
 
-If Git reports a conflict in `gateway.config.ts`, keep your own routes. In `wrangler.jsonc`, keep your own Worker name and database.
+It keeps your routes, page, Worker name and database. If you and OSapi changed the same part of a file, it names the file and tells you what to do. On Windows, run it in Git Bash.
+
+If your copy is a fork, you can select **Sync fork** on GitHub instead.
 
 **Your server.** Run the Debian installer again. It keeps your data and your tunnel's IP.
 

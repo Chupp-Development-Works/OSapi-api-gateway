@@ -1,8 +1,8 @@
 {
   "name": "osapi",
-  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "version": "0.2.0",
   "engines": {
     "node": ">=22.19.0"
   },
