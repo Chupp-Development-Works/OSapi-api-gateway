@@ -35,7 +35,7 @@ main() {
     git merge -q -s ours --allow-unrelated-histories -m "Connect this copy to OSapi" "$best"
   fi
 
-  if ! git merge -q --no-edit -m "Update OSapi" "$new"; then
+  if ! git merge -q --no-edit -m "Update OSapi" "$new" >/dev/null 2>&1; then
     # These hold nothing of yours except the package's name, which isn't used.
     for file in package.json package-lock.json; do
       if git ls-files -u -- "$file" | grep -q .; then
