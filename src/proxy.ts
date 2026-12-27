@@ -75,6 +75,8 @@ export async function proxyToHome(
   sent.set("x-osapi-secret", container.secret);
   if (to === HOME_CHECK) sent.set("x-osapi-check", "home");
   else if (to) sent.set("x-osapi-backend", to.address);
+  // The only upgrade that is passed on.
+  if (request.headers.get("upgrade")?.toLowerCase() === "websocket") sent.set("upgrade", "websocket");
 
   // Cleared once headers arrive, so long downloads are not cut off.
   const abort = new AbortController();
@@ -136,6 +138,13 @@ export async function proxyToHome(
     return problem === "backend_offline"
       ? { response: gatewayError(503, problem, { "retry-after": "30" }), problem }
       : { response: gatewayError(502, problem), problem, reason: response.headers.get("x-osapi-seen") ?? undefined };
+  }
+
+  if (response.webSocket) {
+    // The visitor's connection gets a handshake of its own.
+    headers.delete("sec-websocket-accept");
+    headers.delete("sec-websocket-extensions");
+    return { response: new Response(null, { status: 101, headers, webSocket: response.webSocket }) };
   }
 
   return {

@@ -305,7 +305,7 @@ git push</code></pre>
           <dt>100 MB per upload</dt><dd>On Cloudflare's Free and Pro plans.</dd>
           <dt>10 seconds to start answering</dt><dd>After that, the caller gets <code>home_offline</code>. A download that has started can take longer.</dd>
           <dt>20 backends</dt><dd>And 200 routes.</dd>
-          <dt>No WebSockets yet</dt><dd>Use normal calls, or an event stream.</dd>
+          <dt>5 minutes of silence on a WebSocket</dt><dd>After that it's closed. Send something now and then.</dd>
           <dt>No rate limits yet</dt><dd>A public route can be called as often as someone likes.</dd>
           <dt>Not for video or large files</dt><dd>Cloudflare restricts sending those through a tunnel.</dd>
         </dl>

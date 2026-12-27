@@ -427,6 +427,7 @@ After the first time, `npm run deploy` is enough.
 - **Who called:** `X-OSapi-Client` is `public`, `ip`, `view` for a link from the manager, or `key:` and the key's ID. The key itself is removed. The manager's own check calls `/` as `manager`, every minute while it's open.
 - **Where from:** `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto`. OSapi sets these, and removes any that a visitor sends.
 - **Cookies:** passed both ways, except ones that start with `cf_` or `__cf`. Those belong to Cloudflare, and one of them can be your login.
+- **WebSockets:** passed on as they are. Any website can open one with your visitor's cookies, so check the `Origin` header if you use cookies.
 
 ## Limits
 
@@ -436,7 +437,8 @@ After the first time, `npm run deploy` is enough.
 - **Not for video or large files.** Cloudflare restricts sending those through a tunnel.
 - **Offline means offline.** Your page stays up, but your backend's data isn't saved for later yet. That's planned.
 - **10 seconds to start answering.** After that, the caller gets `home_offline`.
-- **20 backends and 200 routes.** WebSockets don't work yet.
+- **20 backends and 200 routes.**
+- **5 minutes of silence on a WebSocket.** After that it's closed, so send something now and then. The route has to accept `GET`.
 - **No rate limits yet.** A public route can be called as often as someone likes.
 - **The Problems tab keeps the last 1,000,** with each caller's IP. During a flood only some are recorded.
 
