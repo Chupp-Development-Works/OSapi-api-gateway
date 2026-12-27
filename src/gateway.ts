@@ -33,7 +33,7 @@ export async function handleGateway(
   // Pages on other websites. Without a list, your API decides that by itself.
   const origin = request.headers.get("origin");
   const elsewhere = origin !== null && origin !== url.origin;
-  if (rules.domains.length === 0) return answer(request, env, cfg, match, background);
+  if (rules.domains.length === 0) return answer(request, env, cfg, rules, match, background);
   if (elsewhere && !domainAllowed(origin, rules.domains)) {
     background(logEvent(env.DB, "domain_denied", request));
     return withCors(gatewayError(403, "domain_not_allowed"), null);
@@ -44,13 +44,14 @@ export async function handleGateway(
     const wanted = matchRoute(rules.routes, asked, url.pathname);
     if (wanted.kind === "ok") return preflight(request, wanted.route.methods, origin);
   }
-  return withCors(await answer(request, env, cfg, match, background), elsewhere ? origin : null);
+  return withCors(await answer(request, env, cfg, rules, match, background), elsewhere ? origin : null);
 }
 
 async function answer(
   request: Request,
   env: Env,
   cfg: GatewayConfig,
+  rules: Rules,
   match: Exclude<Match, { kind: "not_found" }>,
   background: Background,
 ): Promise<Response> {
@@ -77,7 +78,13 @@ async function answer(
     return gatewayError(403, "access_denied");
   }
 
-  const result = await proxyToHome(request, env, cfg.timeoutMs, caller);
+  const { backend: id } = match.route;
+  const backend = id ? rules.backends.find((b) => b.id === id) : undefined;
+  if (id && !backend) {
+    console.error("the backend of this route does not exist", match.route.path);
+    return gatewayError(500, "gateway_misconfigured");
+  }
+  const result = await proxyToHome(request, env, cfg.timeoutMs, caller, backend);
   if (result.problem) background(logEvent(env.DB, result.problem satisfies EventKind, request));
   if (caller === "view") {
     // Keeps the link out of caches, and out of what other sites are told.

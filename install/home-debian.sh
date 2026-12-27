@@ -1,20 +1,24 @@
 #!/bin/bash
-# Installs the demo API on Debian 12 or 13 as a service named osapi. Run it as root.
+# Installs OSapi Home on Debian 12 or 13 as a service named osapi. Run it as root.
+# It takes calls from your tunnel and sends each one to the right backend. A small
+# guestbook comes with it, to try things out.
 #
-#   bash home-debian.sh             only this machine can reach the API
+#   bash home-debian.sh             only this machine can reach it
 #   bash home-debian.sh TUNNEL_IP   the machine with that address can reach it too
 #
-# Run it again at any time to update, or to add or change the tunnel address.
+# Run it again at any time to update, or to add or change the tunnel address. The secret
+# stays the same. To get a new one, remove /etc/osapi/secret first.
 set -euo pipefail
 
 RAW=https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main
 CONF=/etc/osapi/nginx.conf
+SECRET=/etc/osapi/secret
 
 fail() { echo "OSapi: $1" >&2; exit 1; }
 
 # Removes only the files this script made, by name.
 clean_up() {
-  rm -f "$tmp/index.php" "$tmp/nginx.conf" "$tmp/osapi.service"
+  rm -f "$tmp/index.php" "$tmp/nginx.conf" "$tmp/guestbook.conf" "$tmp/osapi.service"
   rmdir "$tmp" 2>/dev/null || true
 }
 
@@ -38,13 +42,14 @@ main() {
   tmp=$(mktemp -d)
   trap clean_up EXIT
   curl -fsSL "$RAW/demo/home-api/index.php" -o "$tmp/index.php"
-  curl -fsSL "$RAW/demo/nginx/nginx.conf" -o "$tmp/nginx.conf"
-  curl -fsSL "$RAW/demo/nginx/osapi.service" -o "$tmp/osapi.service"
+  curl -fsSL "$RAW/home/nginx.conf" -o "$tmp/nginx.conf"
+  curl -fsSL "$RAW/home/guestbook.conf" -o "$tmp/guestbook.conf"
+  curl -fsSL "$RAW/home/osapi.service" -o "$tmp/osapi.service"
 
   if [ -n "$tunnel_ip" ]; then
     sed -i -e 's/listen 127\.0\.0\.1:8080;/listen 8080;/' \
       -e "s/^\( *\)# ACCESS$/\1allow 127.0.0.1;\n\1allow $tunnel_ip;\n\1deny all;/" "$tmp/nginx.conf"
-    grep -q 'deny all;' "$tmp/nginx.conf" || fail "could not lock the API down, so nothing was changed"
+    grep -q 'deny all;' "$tmp/nginx.conf" || fail "could not lock it down, so nothing was changed"
   fi
   local php_fpm
   php_fpm=php$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')-fpm
@@ -62,9 +67,15 @@ main() {
   install -d -o www-data -g www-data -m 750 /var/lib/osapi-home
   install -m 644 "$tmp/index.php" /opt/osapi-home/index.php
   install -m 644 "$tmp/nginx.conf" "$CONF"
+  install -m 644 "$tmp/guestbook.conf" /etc/osapi/guestbook.conf
+  # Only root can read the secret. Nginx reads it before it gives up root.
+  [ -s "$SECRET" ] || (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"$SECRET")
+  (umask 077 && printf '"%s" 1;\n' "$(cat "$SECRET")" >/etc/osapi/secret.map)
   install -m 644 "$tmp/osapi.service" /etc/systemd/system/osapi.service
   printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n' \
     >"/etc/systemd/system/$php_fpm.service.d/osapi.conf"
+  # The service makes this folder itself when it starts.
+  install -d /run/osapi
   nginx -t -q -c "$CONF"
 
   systemctl daemon-reload
@@ -72,10 +83,10 @@ main() {
   systemctl restart "$php_fpm" osapi
 
   curl --noproxy '*' -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/posts >/dev/null ||
-    fail "the API does not answer. Look at: journalctl -u osapi"
+    fail "it does not answer. Look at: journalctl -u osapi"
 
   echo
-  echo "Done. Your home API is running, and starts by itself after a reboot or a crash."
+  echo "Done. OSapi Home is running, and starts by itself after a reboot or a crash."
   echo
   echo "  systemctl status osapi          is it running?"
   echo "  systemctl stop osapi            stop it until the next reboot"
@@ -93,6 +104,12 @@ main() {
     echo
     echo "If your tunnel runs on another machine, run this again with that machine's IP."
   fi
+  echo
+  echo "This is its secret. Add it to your Worker's settings as HOME_SECRET:"
+  echo
+  echo "  $(cat "$SECRET")"
+  echo
+  echo "To see it again, run: cat $SECRET"
   echo
   echo "Next: \"2. Add a tunnel\" in the readme. Make the lock before you add the route."
 }

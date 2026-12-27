@@ -2,7 +2,7 @@
   "name": "osapi",
   "private": true,
   "type": "module",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "engines": {
     "node": ">=22.19.0"
   },
@@ -31,6 +31,9 @@
       "ACCESS_CLIENT_SECRET": {
         "description": "Client secret of the same service token."
       },
+      "HOME_SECRET": {
+        "description": "The secret that OSapi Home showed when you installed it on your server."
+      },
       "MANAGE_HOST": {
         "description": "Address for the manager, such as `manage.example.com`."
       },
@@ -41,7 +44,7 @@
         "description": "AUD tag of the Access application that protects the manager."
       },
       "DB": {
-        "description": "Holds service keys (hashed), allowed IPs and recent problems."
+        "description": "Holds service keys (hashed), allowed IPs, routes, backends and recent problems."
       }
     }
   }

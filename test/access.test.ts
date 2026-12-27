@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, mock, test } from "node:test";
+import { parseBackend } from "../src/backends.ts";
 import { defineConfig, type Route } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
 import { ipInRange, rangeProblem } from "../src/ip.ts";
@@ -467,17 +468,83 @@ test("a server that only redirects to itself is not online", async () => {
   assert.equal(await state("/", { "set-cookie": "seen=1" }), "online", "a first visit can set a cookie and come back");
 });
 
-test("every tab has help, and its links lead somewhere", async () => {
-  const [page, readme] = await Promise.all(["src/manage.html", "README.md"].map((f) => readFile(new URL(`../${f}`, import.meta.url), "utf8")));
+test("every tab has docs, and links in them lead somewhere", async () => {
+  const [page, docs] = await Promise.all(["manage.html", "docs.html"].map((f) => readFile(new URL(`../src/${f}`, import.meta.url), "utf8")));
   const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m[1]!);
   const tabs = all(page, /<section class="view" id="([^"]+)"/g);
-  const topics = all(page, /data-topic="([a-z]+)" data-title/g);
-  assert.ok(tabs.length > 0);
-  for (const tab of tabs) assert.ok(topics.includes(tab), `no help for ${tab}`);
-  const headings = all(readme, /^#{2,4} (.+)$/gm).map((h) => h.toLowerCase().replace(/[^\w\- ]/g, "").replaceAll(" ", "-"));
-  for (const guide of ["contents", ...all(page, /data-guide="([^"]+)"/g)]) assert.ok(headings.includes(guide), `the readme has no ${guide}`);
-  const help = page.slice(page.indexOf('<section id="help"'), page.indexOf("<dialog"));
-  for (const link of all(help, /href="#([^"]+)"/g)) assert.ok(tabs.includes(link), `no tab called ${link}`);
+  const topics = all(docs, /<article data-topic="([^"]+)" data-group="[^"]+" data-title="[^"]+" data-about="[^"]+">/g);
+  assert.equal(topics.length, all(docs, /<article ([^>]*)>/g).length, "every topic has a group, title and text for the list");
+  assert.equal(new Set(topics).size, topics.length);
+  for (const tab of tabs) assert.ok(topics.includes(tab), `no docs for ${tab}`);
+  for (const topic of all(docs + page, /data-docs="([^"]+)"/g)) assert.ok(topics.includes(topic), `no topic called ${topic}`);
+  for (const link of all(docs, /href="#([^"]+)"/g)) assert.ok(tabs.includes(link), `no tab called ${link}`);
+  const filledIn = new Set(all(page, /live\("([^"]+)"/g));
+  for (const name of all(docs, /data-live="([^"]+)"/g)) assert.ok(filledIn.has(name), `nothing fills in ${name}`);
+});
+
+test("backends: only addresses on the home network", () => {
+  const address = (typed: string) => { const r = parseBackend(typed); return typeof r === "string" ? null : r.address; };
+  assert.equal(address("192.168.1.50:3000"), "http://192.168.1.50:3000");
+  assert.equal(address("http://10.0.0.5/"), "http://10.0.0.5");
+  assert.equal(address("https://172.16.4.4:8443"), "https://172.16.4.4:8443");
+  assert.equal(address("127.0.0.1:3000"), "http://127.0.0.1:3000");
+  assert.equal(address("100.100.1.1:80"), "http://100.100.1.1");
+  // 3232235826 is 192.168.1.50 written as one number. It has to end up as the address it is.
+  assert.equal(address("3232235826:3000"), "http://192.168.1.50:3000");
+  for (const bad of ["", "casino", "casino.lan:3000", "localhost:3000", "8.8.8.8", "169.254.169.254", "0.0.0.0:80", "134744072", "192.168.1.50:3000/api",
+    "192.168.1.50:99999", "user@192.168.1.50", "ftp://192.168.1.50", "[::1]:3000", "192.168.1.50:80 x", "http://192.168.1.50:80\r\nX: y"]) {
+    assert.equal(address(bad), null, bad);
+  }
+});
+
+test("backends: a route is sent to the one you picked", async () => {
+  env = { ...(env as object), HOME_SECRET: "s3cret" } as never;
+  type State = { hasSecret: boolean; backends: { id: string; name: string; address: string }[]; routes: { id: string; path: string; backend: string | null }[]; activity: { what: string }[] };
+  const load = async () => (await (await manage("GET", "/api/state")).json()) as State;
+  const save = async (what: string, body: object) => { const r = await manage("POST", `/api/${what}`, body); return { status: r.status, ...(await r.json() as { message?: string; id?: string }) }; };
+  const route = async (path: string) => (await load()).routes.find((r) => r.path === path)!;
+
+  assert.match((await save("backends", { name: "Casino", address: "8.8.8.8" })).message!, /home network/);
+  assert.match((await save("backends", { name: " ", address: "192.168.1.50:3000" })).message!, /name/);
+  const { id } = await save("backends", { name: "Casino", address: "192.168.1.50:3000" });
+  assert.match((await save("backends", { name: "casino", address: "192.168.1.51:3000" })).message!, /already/);
+  assert.match((await save("routes", { ...(await route("/api/open")), backend: "made-up" })).message!, /is gone/);
+  assert.equal((await save("routes", { ...(await route("/api/open")), backend: id })).status, 200);
+  assert.equal((await route("/api/open")).backend, id);
+
+  // Home is a stand-in here, so its answer isn't marked. That is reported, not passed on.
+  const forged = { "x-osapi-backend": "http://10.0.0.1", "x-osapi-secret": "guess", "x-osapi-check": "home" };
+  const missing = await call("/api/open", forged);
+  assert.deepEqual([missing.status, await missing.json()], [502, { error: "home_part_missing" }]);
+  assert.equal(forwarded!.get("x-osapi-backend"), "http://192.168.1.50:3000");
+  assert.equal(forwarded!.get("x-osapi-secret"), "s3cret");
+  assert.equal(forwarded!.get("x-osapi-check"), null);
+
+  // Without a backend, neither goes along: the tunnel may lead straight to someone's API.
+  await manage("POST", "/api/routes", { path: "/plain", methods: ["GET"], access: "public" });
+  assert.equal((await call("/plain", forged)).status, 200);
+  for (const name of Object.keys(forged)) assert.equal(forwarded!.get(name), null, name);
+
+  // A new address applies to its routes, and it can't be removed from under them.
+  assert.equal((await save("backends", { id, name: "Boardwalk", address: "192.168.1.60:4000" })).status, 200);
+  await call("/api/open");
+  assert.equal(forwarded!.get("x-osapi-backend"), "http://192.168.1.60:4000");
+  const kept = await manage("DELETE", `/api/backends/${id}`);
+  assert.equal(kept.status, 422);
+  assert.match(((await kept.json()) as { message: string }).message, /\/api\/open still uses it/);
+  await save("routes", { ...(await route("/api/open")), backend: null });
+  assert.equal((await manage("DELETE", `/api/backends/${id}`)).status, 200);
+  assert.deepEqual((await load()).backends, []);
+  assert.ok((await load()).activity.some((a) => a.what.includes("to Boardwalk") || a.what.includes("to Casino")));
+
+  // Without the secret nothing is sent, instead of being sent without it.
+  const again = await save("backends", { name: "Casino", address: "192.168.1.50:3000" });
+  await save("routes", { ...(await route("/api/open")), backend: again.id });
+  env = { ...(env as object), HOME_SECRET: " " } as never;
+  forwarded = undefined;
+  assert.deepEqual(await (await call("/api/open")).json(), { error: "gateway_misconfigured" });
+  assert.equal(forwarded, undefined);
+  assert.equal((await load()).hasSecret, false);
 });
 
 test("versions compare by number", () => {

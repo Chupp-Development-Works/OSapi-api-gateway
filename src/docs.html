@@ -1,0 +1,307 @@
+<section id="docs" class="card" role="dialog" aria-labelledby="docs-title" hidden>
+  <header>
+    <button type="button" class="link" id="docs-all">All topics</button>
+    <button type="button" class="round" id="docs-size" aria-pressed="false" aria-label="Bigger" title="Bigger"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.500 3H13v3.500M6.500 13H3V9.500M13 3 9 7M3 13l4-4"/></svg></button>
+    <button type="button" class="round" id="docs-close" aria-label="Close the docs" title="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    <h2 id="docs-title" tabindex="-1">Docs</h2>
+  </header>
+  <div class="docs-main">
+    <div class="docs-list" id="docs-list">
+      <input type="search" id="docs-search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+      <div id="docs-topics"></div>
+      <p class="soft" id="docs-none" hidden>Nothing found. Try another word.</p>
+      <p class="soft docs-more">The code and the full readme are <a href="https://github.com/Chupp-Development-Works/OSapi-api-gateway" target="_blank" rel="noopener">on GitHub</a>.</p>
+    </div>
+    <div class="docs-body" id="docs-body">
+
+      <article data-topic="overview" data-group="Start here" data-title="How it works" data-about="What happens to a call, step by step">
+        <p>OSapi stands between the internet and your server at home. It decides which calls get through, and which program at home answers them.</p>
+        <h3>What happens to a call</h3>
+        <ol class="steps">
+          <li><b>Someone calls your API.</b> The call goes to <code data-live="address"></code> at Cloudflare, not straight to your home.</li>
+          <li><b>OSapi checks it.</b> Is the path on your <a href="#routes">Routes</a> tab? Can this website and this caller use it? If not, it stops here and your server never sees it. <span class="live" data-live="routes"></span></li>
+          <li><b>Your tunnel carries it home.</b> A tunnel is a private line between Cloudflare and your server, so you don't have to open any ports. <span class="live" data-live="home"></span></li>
+          <li><b>OSapi Home sends it to the right backend.</b> A backend is a program of yours, such as a game server or a shop. You pick one for each route. <span class="live" data-live="backends"></span></li>
+          <li><b>The backend answers.</b> It uses its own database. The answer goes back the same way, and OSapi doesn't keep a copy.</li>
+        </ol>
+        <h3>When your server is off</h3>
+        <p>Your page still opens, because it's at Cloudflare. Calls to your API fail until the server is back.</p>
+        <h3>On the Overview tab</h3>
+        <p>OSapi checks your server when you open the manager, and every minute after that. The boxes count what you've set up. Select one to go there.</p>
+      </article>
+
+      <article data-topic="setup-home" data-group="Start here" data-title="1. Set up your server" data-about="Install OSapi Home on Debian or in Docker">
+        <p>OSapi Home is the part on your server. It takes calls from your tunnel and sends each one to the right backend. A small guestbook comes with it, to try things out.</p>
+        <h3>Debian 12 or 13</h3>
+        <p>Use a container or VM of its own. Run this as root:</p>
+        <pre><code>apt update &amp;&amp; apt install -y curl
+curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash</code></pre>
+        <h3>Docker</h3>
+        <p>In a copy of the repository:</p>
+        <pre><code>cd home/docker
+docker compose up -d --build
+docker compose exec home cat /secret/secret</code></pre>
+        <h3>Copy the secret</h3>
+        <p>The installer ends with a secret, and in Docker the last command shows it. You need it in <button type="button" class="link" data-docs="setup-worker">step 3</button>. Without the right secret, OSapi Home won't send anything to your backends. To see it again on Debian:</p>
+        <pre><code>cat /etc/osapi/secret</code></pre>
+        <h3>Start and stop it</h3>
+        <p>It keeps running until you stop it, also after a crash or a reboot. On Debian, it's a service named <code>osapi</code>:</p>
+        <dl>
+          <dt><code>systemctl status osapi</code></dt><dd>Is it running?</dd>
+          <dt><code>systemctl stop osapi</code></dt><dd>Stop it until the next reboot</dd>
+          <dt><code>systemctl disable --now osapi</code></dt><dd>Stop it for good</dd>
+          <dt><code>systemctl enable --now osapi</code></dt><dd>Turn it back on</dd>
+          <dt><code>journalctl -u osapi</code></dt><dd>See what went wrong</dd>
+        </dl>
+      </article>
+
+      <article data-topic="setup-tunnel" data-group="Start here" data-title="2. Add the tunnel" data-about="Connect your server to Cloudflare, with a lock">
+        <p>The tunnel only ever points at OSapi Home. You set it up once, and don't touch it again when you add backends.</p>
+        <h3>Make the lock first</h3>
+        <p>Then your server is never open to strangers, not even for a minute.</p>
+        <ol>
+          <li>In Cloudflare, open <b>Zero Trust</b>. Go to <b>Access controls</b>, <b>Service credentials</b>, then <b>Service Tokens</b>, and select <b>Create Service Token</b>. Name it "OSapi".</li>
+          <li>Copy the <b>Client ID</b> and <b>Client Secret</b>. The secret is only shown once.</li>
+          <li>Go to <b>Access controls</b>, then <b>Applications</b>. Select <b>Create new application</b>, then <b>Self-hosted and private</b>.</li>
+          <li>Select <b>Add public hostname</b> and enter <code data-live="home-host"></code>.</li>
+          <li>Add a policy. Set its action to <b>Service Auth</b>, and include the token "OSapi". Save.</li>
+        </ol>
+        <h3>Connect the tunnel</h3>
+        <ol>
+          <li>In Cloudflare DNS, delete the record for <code data-live="home-host"></code> if there is one. Leave a <code>*</code> record alone.</li>
+          <li>Go to <b>Networking</b>, then <b>Tunnels</b>. Open your tunnel, or create one and run the command it gives you.</li>
+          <li>On its <b>Routes</b> tab, select <b>Add route</b>, then <b>Published application</b>. Enter <code data-live="home-host"></code>.</li>
+          <li>Set the service URL to OSapi Home:
+            <dl>
+              <dt>Tunnel on the same machine</dt><dd><code>http://127.0.0.1:8080</code></dd>
+              <dt>Tunnel on another machine</dt><dd><code>http://OSAPI-HOME-IP:8080</code></dd>
+            </dl>
+          </li>
+        </ol>
+        <p>Is the tunnel on another machine? Then let that machine in. Run the installer again on your server, with the tunnel machine's IP at the end:</p>
+        <pre><code>curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash -s -- 192.168.1.20</code></pre>
+        <h3>Check the lock</h3>
+        <p>Open <code>https://<span data-live="home-host"></span>/api/posts</code> in your browser. You should be refused. If you see <code>{"posts":[]}</code>, the lock isn't working. Remove the tunnel's route and check the steps above.</p>
+      </article>
+
+      <article data-topic="setup-worker" data-group="Start here" data-title="3. Connect OSapi" data-about="Your Worker's settings, addresses and login">
+        <h3>Settings</h3>
+        <p>In Cloudflare, open <b>Workers &amp; Pages</b> and select your Worker. Go to <b>Settings</b>, then <b>Variables and Secrets</b>. For each one, select <b>Add</b>, choose <b>Secret</b>, and deploy.</p>
+        <dl>
+          <dt><code>HOME_ORIGIN</code></dt><dd><code>https://<span data-live="home-host"></span></code></dd>
+          <dt><code>HOME_SECRET</code></dt><dd>The secret from <button type="button" class="link" data-docs="setup-home">step 1</button>. <span class="live" data-live="secret"></span></dd>
+          <dt><code>ACCESS_CLIENT_ID</code></dt><dd>The Client ID from <button type="button" class="link" data-docs="setup-tunnel">step 2</button></dd>
+          <dt><code>ACCESS_CLIENT_SECRET</code></dt><dd>The Client Secret from step 2</dd>
+          <dt><code>MANAGE_HOST</code></dt><dd><code data-live="manage-host"></code></dd>
+          <dt><code>MANAGE_TEAM</code></dt><dd>Your Zero Trust team name: the part before <code>.cloudflareaccess.com</code></dd>
+          <dt><code>MANAGE_AUD</code></dt><dd>The Application Audience (AUD) Tag of the manager's Access application</dd>
+        </dl>
+        <h3>Addresses</h3>
+        <p>In <b>Settings</b>, <b>Domains &amp; Routes</b>, add two custom domains: one for your API, and one for this manager.</p>
+        <p>Does your API's address already go to your server, such as through Nginx Proxy Manager (NPM)? Turn it off there and delete its DNS record first. Otherwise calls keep going around OSapi. To check, open <code><span data-live="origin"></span>/icon.svg</code>. If you see the OSapi logo, it goes through OSapi.</p>
+        <h3>The manager's login</h3>
+        <p>An Access application for <code data-live="manage-host"></code> decides who can sign in here. Add an <b>Allow</b> policy with only the email addresses you trust. Everyone who can sign in can change everything.</p>
+        <p>Don't use <b>Protect this Worker behind Access</b>. It covers your API too, so everyone who calls it would have to sign in.</p>
+      </article>
+
+      <article data-topic="first-backend" data-group="Start here" data-title="4. Add your first backend" data-about="From a program at home to a working address">
+        <p>Say you have a game server at home, on <code>192.168.1.50</code>, port <code>3000</code>.</p>
+        <ol>
+          <li>On <a href="#backends">Backends</a>, select <b>Add backend</b>. Name it "Game" and enter <code>192.168.1.50:3000</code>.</li>
+          <li>Wait for it to say <b>Online</b>.</li>
+          <li>On <a href="#routes">Routes</a>, select <b>Add route</b>. Enter <code>/game/*</code> and turn on the methods it needs.</li>
+          <li>Choose who can call it, and set <b>Send it to</b> to "Game". Save.</li>
+        </ol>
+        <p>About 10 seconds later, <code><span data-live="origin"></span>/game/hello</code> goes to <code>http://192.168.1.50:3000/game/hello</code>.</p>
+        <p>The backend gets the whole path, so it has to expect <code>/game</code> at the start.</p>
+      </article>
+
+      <article data-topic="backends" data-group="The tabs" data-title="Backends" data-about="The programs at home that answer calls">
+        <p>A backend is a program on your home network that answers calls. Add each one here once, then pick it on your <a href="#routes">routes</a>.</p>
+        <h3>The address</h3>
+        <dl>
+          <dt>On another machine</dt><dd>Its IP and port, such as <code>192.168.1.50:3000</code>. Give that machine a fixed IP, or this stops working when it changes.</dd>
+          <dt>On the same machine as OSapi Home</dt><dd><code>127.0.0.1</code> and its port, such as <code>127.0.0.1:3000</code></dd>
+          <dt>With its own certificate</dt><dd>Start with <code>https://</code>. The certificate isn't checked.</dd>
+        </dl>
+        <h3>What about the database?</h3>
+        <p>You pick a backend, not a database. The backend is the program in between: it checks who the user is, does the work, and reads or writes its own database. Which database it uses is in that program's own settings. Never open a database to the internet.</p>
+        <h3>It says Offline</h3>
+        <ul>
+          <li>Is the program running, and is the port right?</li>
+          <li>Does it listen on <code>0.0.0.0</code>? A program that listens on <code>127.0.0.1</code> can't be reached from another machine.</li>
+          <li>Does its firewall let in OSapi Home?</li>
+        </ul>
+        <p>From the OSapi Home machine, this should give any answer at all:</p>
+        <pre><code>curl -i http://192.168.1.50:3000/</code></pre>
+        <h3>Keep it private</h3>
+        <p>In the backend's firewall, only let in OSapi Home's IP. Then nobody on your network can go around OSapi.</p>
+      </article>
+
+      <article data-topic="routes" data-group="The tabs" data-title="Routes" data-about="Choose what can reach your server">
+        <p>A route is a path that calls can use, such as <code>/api/posts</code>. If a path isn't on this list, nothing gets through to it.</p>
+        <h3>Who can call it</h3>
+        <dl>
+          <dt>Allowed IP or key</dt><dd>A <a href="#services">service</a> with its key, or an <a href="#ips">allowed IP</a>. Either one is enough.</dd>
+          <dt>Key only</dt><dd>Always a service with its key.</dd>
+          <dt>Anyone</dt><dd>Everyone on the internet. Your backend has to check who may do what.</dd>
+        </dl>
+        <p>For the first two, turn off <b>Any</b> to pick exactly which services and IPs get in. If you remove the last one you picked, nobody gets in until you choose again.</p>
+        <h3>Send it to</h3>
+        <p>The <a href="#backends">backend</a> that answers. <b>Default</b> is whatever your tunnel points at. With OSapi Home, that's the guestbook. You see this once you've added a backend.</p>
+        <h3>Paths</h3>
+        <dl>
+          <dt><code>/api/posts</code></dt><dd>Only that path</dd>
+          <dt><code>/api/posts/:id</code></dt><dd>One more part, such as <code>/api/posts/7</code></dd>
+          <dt><code>/api/files/*</code></dt><dd>Everything under it</dd>
+        </dl>
+        <p>If two routes cover the same call, the more specific one counts. OSapi puts them in the right order for you.</p>
+        <h3>Methods</h3>
+        <p><code>GET</code> reads, <code>POST</code> adds, <code>PUT</code> and <code>PATCH</code> change, and <code>DELETE</code> removes. Only turn on the ones your backend needs.</p>
+        <h3>Look at a route</h3>
+        <p>Select its path to open it. For a private route, the link works for 10 minutes, for that path only, and can only read. Anyone you send it to can open it until then.</p>
+        <h3>The config file</h3>
+        <p>Your first routes came from <code>gateway.config.ts</code>. Once you change a route here, the manager is in charge and the file has no effect.</p>
+      </article>
+
+      <article data-topic="services" data-group="The tabs" data-title="Services and keys" data-about="Let a bot, script or other program in">
+        <p>A service is a program that calls your API, such as a bot or a backup script. Each one gets its own key, which works like a password.</p>
+        <h3>Add one</h3>
+        <ol>
+          <li>Select <b>Add service</b> and give it a name.</li>
+          <li>Choose the routes it can use.</li>
+          <li>Copy the key. It's only shown once.</li>
+          <li>Have the program send it with every call:</li>
+        </ol>
+        <pre><code>curl -H "X-OSapi-Key: YOUR-KEY" <span data-live="origin"></span>/api/stats</code></pre>
+        <h3>Good to know</h3>
+        <ul>
+          <li><b>Lost a key?</b> Revoke it and add the service again.</li>
+          <li><b>Did a key leak?</b> Revoke it. It stops working right away, and your other services keep working.</li>
+          <li><b>Never put a key in a web page</b> or an app you give to people. Anyone can read it there.</li>
+        </ul>
+      </article>
+
+      <article data-topic="ips" data-group="The tabs" data-title="Allowed IPs" data-about="Let a place in without a key">
+        <p>An IP is the address a call comes from, such as your office. An allowed one can call routes set to <b>Allowed IP or key</b> without a key.</p>
+        <h3>Good to know</h3>
+        <ul>
+          <li><b>It lets in everyone there.</b> A whole house or office often shares one IP.</li>
+          <li><b>IPs change,</b> mostly at home and on phones. If someone suddenly can't get in, check this first.</li>
+          <li><b>Key only routes still need a key.</b></li>
+          <li><b>It can end by itself.</b> Choose for how long when you add it.</li>
+        </ul>
+        <p>To let in a program, use a <a href="#services">service</a> with a key instead.</p>
+      </article>
+
+      <article data-topic="domains" data-group="The tabs" data-title="Allowed domains" data-about="Let pages on other websites call your API">
+        <p>This is only about web pages. A browser doesn't let a page on one website use an API on another, unless the API allows it.</p>
+        <h3>What the list does</h3>
+        <ul>
+          <li><b>Empty:</b> your own API decides which websites can call it.</li>
+          <li><b>One or more:</b> pages on those websites can call it. Pages on every other website are refused.</li>
+        </ul>
+        <p>Your own page, on the same address as your API, always works.</p>
+        <h3>What to enter</h3>
+        <dl>
+          <dt><code>example.com</code></dt><dd>Only that website</dd>
+          <dt><code>*.example.com</code></dt><dd>Everything under it, such as <code>www.example.com</code></dd>
+          <dt><code>localhost:3000</code></dt><dd>A page you're testing on your own computer</dd>
+        </dl>
+        <h3>It isn't a lock</h3>
+        <p>Browsers follow this list, but a program can pretend to be any website. So a domain never opens a private route. Use a <a href="#services">key</a> for that.</p>
+        <p>Your visitors' cookies for your API are sent along, so only add websites you trust.</p>
+      </article>
+
+      <article data-topic="problems" data-group="The tabs" data-title="Problems" data-about="What each problem means, and how to fix it">
+        <p>These are calls that didn't get through. Under each one is the error the caller gets.</p>
+        <dl class="errors">
+          <dt>Blocked <code>access_denied</code></dt><dd>No key, a wrong key, or an IP that isn't allowed. Strangers trying things is normal, and this means they were stopped. If it's yours, edit the <a href="#routes">route</a> and check who you picked.</dd>
+          <dt>Website not allowed <code>domain_not_allowed</code></dt><dd>A page on another website tried to call your API. If it's yours, add it to <a href="#domains">Domains</a>.</dd>
+          <dt>Backend offline <code>backend_offline</code></dt><dd>Your server is up, but the program behind that route didn't answer. See <button type="button" class="link" data-docs="backends">Backends</button>.</dd>
+          <dt>Home offline <code>home_offline</code></dt><dd>Nothing came back from your server in time. Check that the server, OSapi Home and the tunnel are running.</dd>
+          <dt>Home rejected the token <code>home_auth_failed</code></dt><dd>Your tunnel's lock refused OSapi. Check the service token and its <b>Service Auth</b> policy in Cloudflare.</dd>
+          <dt>Secret refused <code>home_secret_wrong</code></dt><dd><code>HOME_SECRET</code> in your Worker isn't the one on your server. See it with <code>cat /etc/osapi/secret</code>.</dd>
+          <dt>OSapi Home missing <code>home_part_missing</code></dt><dd>Something else answered, such as a reverse proxy or an old version. Point your tunnel at OSapi Home, and run its installer again.</dd>
+        </dl>
+        <h3>Not listed here</h3>
+        <dl class="errors">
+          <dt><code>not_found</code></dt><dd>The path isn't on your Routes tab. If it is, the backend sent this itself.</dd>
+          <dt><code>method_not_allowed</code></dt><dd>The route is there, but doesn't accept that method, such as <code>POST</code>.</dd>
+          <dt><code>gateway_misconfigured</code></dt><dd>A Worker setting is missing. <code>HOME_ORIGIN</code> has to start with <code>https://</code>, and backends need <code>HOME_SECRET</code>.</dd>
+        </dl>
+        <p>OSapi keeps the last 1,000 problems, with each caller's IP.</p>
+      </article>
+
+      <article data-topic="fix" data-group="More" data-title="Something isn't working" data-about="The most common causes, one by one">
+        <dl class="fixes">
+          <dt>Routes, keys and domains have no effect</dt><dd>Your API's address still goes straight to your server. See "Addresses" in <button type="button" class="link" data-docs="setup-worker">Connect OSapi</button>.</dd>
+          <dt>"Home server only sends redirects"</dt><dd>The tunnel's address goes to a reverse proxy, such as Nginx Proxy Manager (NPM), and not to your tunnel. Remove it there and delete its DNS record. Then do <button type="button" class="link" data-docs="setup-tunnel">step 2</button> again.</dd>
+          <dt>"Home server is offline", and the tunnel is on another machine</dt><dd>Run the OSapi Home installer again with that machine's IP.</dd>
+          <dt>A key works on some routes, but not on one</dt><dd>That route only lets in the services you picked. Edit it and pick this one too.</dd>
+          <dt>Edits to <code>gateway.config.ts</code> do nothing</dt><dd>A route was changed in the manager, which is now in charge. Make the change on the Routes tab.</dd>
+          <dt>Services are asked to sign in</dt><dd>Access covers your API's address. Remove it there, and turn off <b>Protect this Worker behind Access</b>.</dd>
+          <dt>Large uploads fail</dt><dd>See <button type="button" class="link" data-docs="limits">Limits</button>.</dd>
+        </dl>
+      </article>
+
+      <article data-topic="receives" data-group="More" data-title="What your backend receives" data-about="Who called, from where, and what is removed">
+        <p>Your backend gets the call as it was sent, plus these headers:</p>
+        <dl>
+          <dt><code>X-OSapi-Client</code></dt><dd>Who called: <code>public</code>, <code>ip</code>, <code>view</code> for a link from the manager, or <code>key:</code> and the key's ID. The manager's own check is <code>manager</code>.</dd>
+          <dt><code>X-Forwarded-For</code></dt><dd>The caller's IP</dd>
+          <dt><code>Host</code> and <code>X-Forwarded-Host</code></dt><dd>The address they called, such as <code data-live="address"></code></dd>
+          <dt><code>X-Forwarded-Proto</code></dt><dd><code>https</code></dd>
+        </dl>
+        <p>OSapi removes any of these that a caller sends. Still, your backend can only trust them if nobody can go around OSapi. So only let OSapi Home reach it.</p>
+        <h3>What it doesn't get</h3>
+        <p>The service's key, the secret, and cookies that belong to Cloudflare.</p>
+        <h3>Your users</h3>
+        <p>OSapi doesn't log your users in. Your backend checks who they are and what they may do.</p>
+      </article>
+
+      <article data-topic="update" data-group="More" data-title="Update OSapi" data-about="Get the newest version, here and at home">
+        <p>An update keeps your services, IPs, domains, routes, backends and settings. The manager shows a yellow button when there's a newer version.</p>
+        <h3>The part at Cloudflare</h3>
+        <p>In a copy of your repository on your computer:</p>
+        <pre><code>curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/update.sh | sh
+git push</code></pre>
+        <p>If your copy is a fork, you can select <b>Sync fork</b> on GitHub instead.</p>
+        <h3>The part at home</h3>
+        <p>Run the installer again. It keeps the secret, the tunnel's IP and the guestbook.</p>
+        <pre><code>curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash</code></pre>
+      </article>
+
+      <article data-topic="limits" data-group="More" data-title="Limits" data-about="How much it can take, and what it can't do yet">
+        <dl>
+          <dt>100,000 requests a day</dt><dd>On Cloudflare's free plan. Opening your page counts too.</dd>
+          <dt>100 MB per upload</dt><dd>On Cloudflare's Free and Pro plans.</dd>
+          <dt>10 seconds to start answering</dt><dd>After that, the caller gets <code>home_offline</code>. A download that has started can take longer.</dd>
+          <dt>20 backends</dt><dd>And 200 routes.</dd>
+          <dt>No WebSockets yet</dt><dd>Use normal calls, or an event stream.</dd>
+          <dt>No rate limits yet</dt><dd>A public route can be called as often as someone likes.</dd>
+          <dt>Not for video or large files</dt><dd>Cloudflare restricts sending those through a tunnel.</dd>
+        </dl>
+      </article>
+
+      <article data-topic="words" data-group="More" data-title="Words used here" data-about="API, tunnel, key and more, in plain words">
+        <dl>
+          <dt>API</dt><dd>The part of your server that programs and pages talk to.</dd>
+          <dt>Backend</dt><dd>A program at home that answers calls, such as a game server.</dd>
+          <dt>OSapi Home</dt><dd>The part of OSapi on your server. It sends each call to the right backend.</dd>
+          <dt>Tunnel</dt><dd>A private line between Cloudflare and your server.</dd>
+          <dt>Worker</dt><dd>The part of OSapi that runs at Cloudflare, with this manager.</dd>
+          <dt>Route</dt><dd>A path that calls can use, with rules for who can.</dd>
+          <dt>Private route</dt><dd>A route that isn't open to anyone. Callers need a key or an allowed IP.</dd>
+          <dt>Service</dt><dd>A program that calls your API.</dd>
+          <dt>Key</dt><dd>The password a service sends with every call.</dd>
+          <dt>Secret</dt><dd>The password between your Worker and OSapi Home.</dd>
+          <dt>IP</dt><dd>The address a call comes from, or the address of a machine at home.</dd>
+          <dt>Port</dt><dd>The number after an IP. It says which program on that machine you mean.</dd>
+          <dt>Domain</dt><dd>The name of a website, such as <code>example.com</code>.</dd>
+        </dl>
+      </article>
+    </div>
+  </div>
+  <footer><button type="button" class="link" id="docs-back"></button><button type="button" class="link" id="docs-next"></button></footer>
+</section>

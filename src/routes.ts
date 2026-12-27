@@ -1,3 +1,4 @@
+import type { Backend } from "./backends.ts";
 import { covers, routeProblem, type GatewayConfig, type Route } from "./config.ts";
 import { withTables } from "./schema.ts";
 
@@ -8,6 +9,7 @@ export interface Rules {
   routes: Route[];
   /** Websites whose pages may call the API. Empty means OSapi leaves that to your API. */
   domains: string[];
+  backends: Backend[];
 }
 
 const cache = new WeakMap<D1Database, { rules: Rules; at: number }>();
@@ -15,10 +17,10 @@ const cache = new WeakMap<D1Database, { rules: Rules; at: number }>();
 /** What was saved in the manager. The routes come from gateway.config.ts until any are saved. */
 export async function readRules(db: D1Database, cfg: GatewayConfig): Promise<Rules> {
   const { results } = await (await withTables(db))
-    .prepare("SELECT name, value FROM settings WHERE name IN ('routes', 'domains')")
+    .prepare("SELECT name, value FROM settings WHERE name IN ('routes', 'domains', 'backends')")
     .all<{ name: string; value: string }>();
   const saved = Object.fromEntries(results.map((row) => [row.name, JSON.parse(row.value)])) as Partial<Rules>;
-  const rules = { routes: saved.routes ?? cfg.routes, domains: saved.domains ?? [] };
+  const rules = { routes: saved.routes ?? cfg.routes, domains: saved.domains ?? [], backends: saved.backends ?? [] };
   cache.set(db, { rules, at: Date.now() });
   return rules;
 }
@@ -44,6 +46,11 @@ const SAVE = "INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name
 
 export async function saveDomains(db: D1Database, domains: string[]): Promise<void> {
   await db.prepare(SAVE).bind("domains", JSON.stringify(domains)).run();
+  cache.delete(db);
+}
+
+export async function saveBackends(db: D1Database, backends: Backend[]): Promise<void> {
+  await db.prepare(SAVE).bind("backends", JSON.stringify(backends)).run();
   cache.delete(db);
 }
 

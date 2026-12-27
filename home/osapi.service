@@ -1,5 +1,5 @@
 [Unit]
-Description=OSapi home API
+Description=OSapi Home
 Wants=network-online.target PHP_FPM.service
 After=network-online.target PHP_FPM.service
 # Keep trying after a crash, however often it happens.
@@ -8,6 +8,8 @@ StartLimitIntervalSec=0
 [Service]
 ExecStart=/usr/sbin/nginx -c /etc/osapi/nginx.conf -g "daemon off;"
 ExecReload=/bin/kill -HUP $MAINPID
+# Made fresh on every start, so a crash can't leave an old socket in the way.
+RuntimeDirectory=osapi
 Restart=always
 RestartSec=2
 

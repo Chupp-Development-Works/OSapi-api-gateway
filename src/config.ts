@@ -22,6 +22,8 @@ export interface Route {
    */
   keys?: string[];
   ips?: string[];
+  /** The backend that answers, by id. Chosen in the manager. Left out means whatever the tunnel points at. */
+  backend?: string;
 }
 
 export interface GatewayConfig {

@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { defineConfig } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
+import { HOME_CHECK, proxyToHome } from "../src/proxy.ts";
 import { matchRoute } from "../src/router.ts";
 import { testDb } from "./d1.ts";
 
@@ -131,4 +132,33 @@ test("refuses to run against a remote home without https or a token", async () =
   assert.equal((await run({})).status, 500);
   assert.equal((await run({ ...env, HOME_ORIGIN: "" })).status, 500);
   assert.equal((await run({ ...env, HOME_ORIGIN: "later" })).status, 500);
+});
+
+test("OSapi Home: its own trouble is told apart from a backend's answer", async () => {
+  const backend = { id: "1", name: "Casino", address: "http://192.168.1.50:3000" };
+  const ask = async (status: number, headers: Record<string, string> = {}, to: typeof backend | typeof HOME_CHECK | null = backend) => {
+    reply = (_req, res) => res.writeHead(status, headers).end("body");
+    const { response, problem } = await proxyToHome(new Request("https://site.test/casino/x?osapi_token=t&a=1"), { ...env, HOME_SECRET: "s" } as never, 300, "public", to ?? undefined);
+    return { status: response.status, problem, text: await response.text(), headers: response.headers };
+  };
+  const home = { "x-osapi-home": "1" };
+  const fine = await ask(200, home);
+  assert.deepEqual([fine.status, fine.text, fine.problem], [200, "body", undefined]);
+  assert.equal(fine.headers.get("x-osapi-home"), null, "callers don't see how it works");
+  assert.equal(seen!.url, "/casino/x?a=1");
+
+  assert.equal((await ask(502, home)).text, "body", "a 502 from the backend itself is passed on");
+  assert.equal((await ask(502)).problem, "home_offline");
+  const down = await ask(503, { ...home, "x-osapi-error": "backend_offline" });
+  assert.deepEqual([down.status, down.problem, down.text], [503, "backend_offline", '{"error":"backend_offline"}']);
+  assert.equal((await ask(403, { ...home, "x-osapi-error": "secret" })).problem, "home_secret_wrong");
+  assert.equal((await ask(200)).problem, "home_part_missing");
+  assert.equal((await ask(301, { location: `${env.HOME_ORIGIN}/casino/x` })).problem, "home_part_missing");
+  assert.equal((await ask(302, { location: "https://team.cloudflareaccess.com/x" })).problem, "home_auth_failed");
+  assert.equal((await ask(302, { ...home, location: "http://192.168.1.50:3000/login" })).headers.get("location"), "https://site.test/login");
+  assert.equal((await ask(200, {}, null)).problem, undefined, "without a backend, any API will do");
+
+  assert.equal((await ask(200, home, HOME_CHECK)).problem, undefined);
+  assert.equal(seen!.headers["x-osapi-check"], "home");
+  assert.equal(seen!.headers["x-osapi-backend"], undefined);
 });

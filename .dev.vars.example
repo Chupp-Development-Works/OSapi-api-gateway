@@ -7,6 +7,8 @@ HOME_ORIGIN=
 # Service token that opens the tunnel
 ACCESS_CLIENT_ID=
 ACCESS_CLIENT_SECRET=
+# The secret that OSapi Home showed when you installed it. Only needed for backends.
+HOME_SECRET=
 # Address of the manager, such as manage.example.com
 MANAGE_HOST=
 # Your Zero Trust team name: the part before .cloudflareaccess.com

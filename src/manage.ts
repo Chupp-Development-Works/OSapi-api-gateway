@@ -1,12 +1,13 @@
 import { createKey, hashKey, now } from "./access.ts";
 import { parseAddress, PUBLIC_ADDRESS } from "./address.ts";
+import { MAX_BACKENDS, parseBackend, type Backend } from "./backends.ts";
 import { METHODS, type Access, type GatewayConfig, type Route } from "./config.ts";
 import { addDomain } from "./domains.ts";
 import { rangeProblem } from "./ip.ts";
 import { verifyAccessJwt } from "./jwt.ts";
-import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
+import { gatewayError, HOME_CHECK, proxyToHome, type Env } from "./proxy.ts";
 import { matchRoute } from "./router.ts";
-import { forget, placeRoute, readRules, routeId, saveDomains, saveRoutes, toId } from "./routes.ts";
+import { forget, placeRoute, readRules, routeId, saveBackends, saveDomains, saveRoutes, toId } from "./routes.ts";
 import { withTables } from "./schema.ts";
 import { isNewer, latestVersion, version } from "./update.ts";
 import { createViewToken, VIEW_MINUTES, VIEW_PARAM } from "./view.ts";
@@ -16,6 +17,7 @@ const ACTIVITY_KEPT = 200;
 
 export interface Files {
   page: string;
+  docs: string;
   font: ArrayBuffer;
   cloudflare: ArrayBuffer;
 }
@@ -39,7 +41,7 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
   if (!account) return gatewayError(403, "sign_in_required");
 
   const [, section, collection, id, extra] = url.pathname.split("/");
-  if (request.method === "GET" && url.pathname === "/") return html(files.page);
+  if (request.method === "GET" && url.pathname === "/") return html(files.page.replace("__DOCS__", () => files.docs));
   if (request.method === "GET" && url.pathname === "/font.woff2") return file(files.font, "font/woff2");
   if (request.method === "GET" && url.pathname === "/cloudflare.png") return file(files.cloudflare, "image/png");
   if (section !== "api" || extra !== undefined) return gatewayError(404, "not_found");
@@ -64,6 +66,7 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
     if (collection === "keys") return addKey(input as Record<string, unknown>, env, cfg, log);
     if (collection === "ips") return addIp(input as Record<string, unknown>, env, log);
     if (collection === "routes") return saveRoute(input as Record<string, unknown>, env, cfg, log);
+    if (collection === "backends") return saveBackend(input as Record<string, unknown>, env, cfg, log);
     if (collection === "domains") {
       const { domains } = await readRules(env.DB, cfg);
       const result = addDomain(domains, text((input as Record<string, unknown>).domain, 300) ?? "");
@@ -93,11 +96,22 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
       return json({ ok: true });
     }
     if (collection === "routes") {
-      const { routes } = await readRules(env.DB, cfg);
+      const { routes, backends } = await readRules(env.DB, cfg);
       const gone = routes.find((r) => routeId(r) === id);
       if (!gone) return gatewayError(404, "not_found");
       await saveRoutes(env.DB, routes.filter((r) => r !== gone));
-      await log(`Removed the route ${describe(gone)}`);
+      await log(`Removed the route ${describe(gone, backends)}`);
+      return json({ ok: true });
+    }
+    if (collection === "backends") {
+      const { routes, backends } = await readRules(env.DB, cfg);
+      const gone = backends.find((b) => b.id === id);
+      if (!gone) return gatewayError(404, "not_found");
+      // Without this, those routes would quietly go somewhere else, or stop working.
+      const used = routes.filter((r) => r.backend === id).map((r) => r.path);
+      if (used.length) return invalid(`${used.join(", ")} still ${used.length === 1 ? "uses" : "use"} it. Send ${used.length === 1 ? "that route" : "those routes"} somewhere else first.`);
+      await saveBackends(env.DB, backends.filter((b) => b !== gone));
+      await log(`Removed the backend ${gone.name} (${bareAddress(gone)})`);
       return json({ ok: true });
     }
     if (collection === "ips") {
@@ -128,7 +142,7 @@ async function signedIn(request: Request, url: URL, env: Env): Promise<Account |
 }
 
 async function state(request: Request, env: Env, cfg: GatewayConfig, account: Account): Promise<Response> {
-  const { routes, domains } = await readRules(env.DB, cfg);
+  const { routes, domains, backends } = await readRules(env.DB, cfg);
   const [keys, ips, events, activity, address] = await env.DB.batch([
     env.DB.prepare("SELECT id, name, paths, created_at, last_used_at FROM service_keys ORDER BY created_at DESC"),
     env.DB.prepare("SELECT id, range, label, created_at, expires_at FROM allowed_ips ORDER BY created_at DESC"),
@@ -140,7 +154,11 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
     account,
     version,
     yourIp: request.headers.get("cf-connecting-ip"),
-    routes: routes.map((r) => ({ id: routeId(r), path: r.path, methods: r.methods, access: r.access ?? "private", keys: r.keys ?? null, ips: r.ips ?? null })),
+    routes: routes.map((r) => ({ id: routeId(r), path: r.path, methods: r.methods, access: r.access ?? "private", keys: r.keys ?? null, ips: r.ips ?? null, backend: r.backend ?? null })),
+    backends: backends.map((b) => ({ ...b, address: bareAddress(b) })),
+    // Backends need OSapi Home on your server, and the secret that goes with it.
+    hasSecret: Boolean(env.HOME_SECRET?.trim()),
+    homeOrigin: env.HOME_ORIGIN && URL.canParse(env.HOME_ORIGIN) ? new URL(env.HOME_ORIGIN).host : null,
     domains: domains.map((domain) => ({ id: toId(domain), domain })),
     keys: (keys!.results as { paths: string }[]).map((k) => ({ ...k, paths: JSON.parse(k.paths) })),
     ips: ips!.results,
@@ -152,9 +170,11 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
 
 async function homeStatus(request: Request, env: Env, cfg: GatewayConfig): Promise<Response> {
   const started = Date.now();
+  const hasSecret = Boolean(env.HOME_SECRET?.trim());
   // Any answer from home, a 404 included, proves the tunnel and the API are up.
   const probe = new Request(new URL("/", request.url), { method: "GET" });
-  const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager");
+  const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager", hasSecret ? HOME_CHECK : undefined);
+  const ms = Date.now() - started;
   const misconfigured = response.status === 500 && (await response.clone().text()).includes("gateway_misconfigured");
   // A reverse proxy that sends every call back to the same address also answers, but
   // nothing gets through. With a cookie it can be a normal first visit instead.
@@ -163,8 +183,19 @@ async function homeStatus(request: Request, env: Env, cfg: GatewayConfig): Promi
   return json({
     state: problem ?? (misconfigured ? "gateway_misconfigured" : loops ? "home_redirects" : "online"),
     status: response.status,
-    ms: Date.now() - started,
+    ms,
+    backends: hasSecret && !problem && !misconfigured ? await backendStatus(probe, env, cfg) : [],
   });
+}
+
+/** Asks every backend for its front page. Any answer means it's running. */
+async function backendStatus(probe: Request, env: Env, cfg: GatewayConfig) {
+  const { backends } = await readRules(env.DB, cfg);
+  return Promise.all(backends.map(async (backend) => {
+    const { response, problem } = await proxyToHome(probe, env, cfg.timeoutMs, "manager", backend);
+    await response.body?.cancel();
+    return { id: backend.id, online: !problem };
+  }));
 }
 
 type Log = (what: string) => Promise<void>;
@@ -213,8 +244,9 @@ async function addIp(input: Record<string, unknown>, env: Env, log: Log): Promis
 
 const ACCESS_NAMES: Record<Access, string> = { private: "allowed IP or key", key: "key only", public: "anyone" };
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-const describe = (r: Route) => {
-  const only = [r.keys && count(r.keys.length, "service"), r.ips && count(r.ips.length, "IP")].filter(Boolean);
+const describe = (r: Route, backends: Backend[]) => {
+  const to = backends.find((b) => b.id === r.backend);
+  const only = [r.keys && count(r.keys.length, "service"), r.ips && count(r.ips.length, "IP"), to && `to ${to.name}`].filter(Boolean);
   return `${r.path} (${[r.methods.join(", "), ACCESS_NAMES[r.access ?? "private"], ...only].join(", ")})`;
 };
 
@@ -247,7 +279,11 @@ async function saveRoute(input: Record<string, unknown>, env: Env, cfg: GatewayC
     if (ips && access === "private") route.ips = ips;
   }
 
-  const { routes } = await readRules(env.DB, cfg);
+  const { routes, backends } = await readRules(env.DB, cfg);
+  if (input.backend) {
+    if (!backends.some((b) => b.id === input.backend)) return invalid("The backend you picked is gone. Close this and look again.");
+    route.backend = input.backend as string;
+  }
   const before = id ? routes.find((r) => routeId(r) === id) : undefined;
   if (id && !before) return invalid("That route was changed or removed somewhere else. Close this and look again.");
   const placed = placeRoute(routes.filter((r) => r !== before), route);
@@ -256,8 +292,32 @@ async function saveRoute(input: Record<string, unknown>, env: Env, cfg: GatewayC
     renamed: before && { from: before.path, to: route.path },
     picked: route.keys && { path: route.path, keys: route.keys },
   });
-  await log(before ? `Changed the route ${describe(before)} to ${describe(route)}` : `Added the route ${describe(route)}`);
+  await log(before ? `Changed the route ${describe(before, backends)} to ${describe(route, backends)}` : `Added the route ${describe(route, backends)}`);
   return json({ ok: true }, before ? 200 : 201);
+}
+
+const bareAddress = (b: Backend) => b.address.replace(/^http:\/\//, "");
+
+/** Adds a backend, or changes the one named by `id`. */
+async function saveBackend(input: Record<string, unknown>, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
+  const name = text(input.name, 60);
+  if (!name) return invalid("Give the backend a name of up to 60 characters.");
+  const parsed = parseBackend(text(input.address, 300) ?? "");
+  if (typeof parsed === "string") return invalid(parsed);
+
+  const { backends } = await readRules(env.DB, cfg);
+  const before = input.id ? backends.find((b) => b.id === input.id) : undefined;
+  if (input.id && !before) return invalid("That backend was removed somewhere else. Close this and look again.");
+  const others = backends.filter((b) => b !== before);
+  if (others.some((b) => b.name.toLowerCase() === name.toLowerCase())) return invalid("You already have a backend with that name.");
+  if (others.length >= MAX_BACKENDS) return invalid(`You can have up to ${MAX_BACKENDS} backends.`);
+
+  const backend: Backend = { id: before?.id ?? crypto.randomUUID(), name, address: parsed.address };
+  await saveBackends(env.DB, before ? backends.map((b) => (b === before ? backend : b)) : [...backends, backend]);
+  await log(before
+    ? `Changed the backend ${before.name} (${bareAddress(before)}) to ${name} (${bareAddress(backend)})`
+    : `Added the backend ${name} (${bareAddress(backend)})`);
+  return json({ ok: true, id: backend.id }, before ? 200 : 201);
 }
 
 async function saveAddress(input: Record<string, unknown>, env: Env, log: Log): Promise<Response> {

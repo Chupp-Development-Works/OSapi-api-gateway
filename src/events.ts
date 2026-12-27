@@ -1,7 +1,8 @@
 import { now } from "./access.ts";
+import type { HomeProblem } from "./proxy.ts";
 import { withTables } from "./schema.ts";
 
-export type EventKind = "access_denied" | "domain_denied" | "home_offline" | "home_auth_failed";
+export type EventKind = "access_denied" | "domain_denied" | HomeProblem;
 
 const KEEP = 1000;
 const PER_MINUTE = 20;

@@ -143,52 +143,65 @@
   .with-button button { flex: none; }
   .secret { background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1rem; overflow-wrap: anywhere; }
 
-  /* Help: a button in the corner, and a panel that stays open while the page is used. */
-  .help-button { position: fixed; right: 1.5rem; bottom: 1.25rem; display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .3rem 1.1rem .3rem .45rem; border-radius: 99px; box-shadow: 0 6px 24px #0003; }
-  .help-button .face { width: 1.9rem; height: 1.9rem; background: var(--pick); color: var(--on); font-weight: 700; }
-  .help-button[aria-expanded="true"] { visibility: hidden; }
-  #help { position: fixed; z-index: 4; right: 1.5rem; bottom: 1.25rem; width: 23rem; height: min(44rem, calc(100dvh - 9rem)); display: flex; flex-direction: column; box-shadow: 0 16px 56px #0005; }
-  #help header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .35rem 1rem; padding: 1.1rem 1.1rem 1rem 1.5rem; border-bottom: 1px solid var(--line); }
-  #help header .link { justify-self: start; }
-  #help h2 { grid-column: 1 / -1; font-size: 1.25rem; outline: none; }
-  .round { grid-column: 2; width: 2.25rem; min-height: 2.25rem; padding: 0; display: grid; place-items: center; border-color: transparent; border-radius: 50%; }
-  .round svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-  .help-body { flex: 1; min-height: 0; overflow-y: auto; padding: 1.35rem 1.5rem 1.75rem; }
-  .help-body article { display: grid; gap: .8rem; }
-  .help-body h3 { margin: .9rem 0 0; font-size: 1rem; }
-  .help-body ol, .help-body ul { margin: 0; padding-left: 1.25rem; display: grid; gap: .6rem; }
-  .help-body b { font-weight: 600; }
-  .help-body dl { margin: 0; display: grid; gap: .3rem; }
-  .help-body dt { font-weight: 600; }
-  .help-body dt:not(:first-child) { margin-top: .7rem; }
-  .help-body dt code { font-weight: 500; }
-  [data-topic="problems"] dt code { display: block; margin: .1rem 0 .15rem; }
-  .help-body dd { margin: 0; color: var(--soft); }
-  .help-body pre { margin: 0; padding: .9rem 1rem; overflow-x: auto; background: var(--well); border: 1px solid var(--line); border-radius: 8px; line-height: 1.6; }
-  .help-body .steps { list-style: none; padding: 0; gap: 0; counter-reset: step; }
+  /* Docs: a button in the corner, and a panel that floats over the page. The page never
+     moves for it. The smaller size stays below the button at the top of each tab. */
+  .docs-button { position: fixed; right: 1.5rem; bottom: 1.25rem; display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .3rem 1.1rem .3rem .45rem; border-radius: 99px; box-shadow: 0 6px 24px #0003; }
+  .docs-button .face { width: 1.9rem; height: 1.9rem; background: var(--pick); color: var(--on); font-weight: 700; }
+  .docs-button[aria-expanded="true"] { visibility: hidden; }
+  #docs { position: fixed; z-index: 6; right: 1.5rem; bottom: 1.25rem; width: 26rem; height: min(46rem, calc(100dvh - 9rem)); display: flex; flex-direction: column; box-shadow: 0 16px 56px #0006; }
+  #docs.big { width: min(68rem, calc(100vw - 3rem)); height: calc(100dvh - 2.5rem); }
+  #docs header { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: .35rem .25rem; padding: 1.1rem 1.1rem 1rem 1.5rem; border-bottom: 1px solid var(--line); }
+  #docs header .link { justify-self: start; }
+  #docs h2 { grid-column: 1 / -1; font-size: 1.25rem; outline: none; }
+  .round { width: 2.25rem; min-height: 2.25rem; padding: 0; display: grid; place-items: center; border-color: transparent; border-radius: 50%; background: none; }
+  #docs-size { grid-column: 2; } #docs-close { grid-column: 3; }
+  .round svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .docs-main { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .docs-list, .docs-body { min-height: 0; overflow-y: auto; padding: 1.35rem 1.5rem 1.75rem; }
+  #docs[data-view="list"]:not(.big) .docs-body, #docs[data-view="topic"]:not(.big) .docs-list { display: none; }
+  #docs.big .docs-main { grid-template-columns: 19rem minmax(0, 1fr); }
+  #docs.big .docs-list { border-right: 1px solid var(--line); padding: 1.35rem 1.1rem 1.75rem; }
+  #docs.big .docs-body { padding: 1.75rem 2.5rem 2.5rem; }
+  #docs.big .docs-body article { max-width: 44rem; }
+  #docs.big #docs-all, #docs[data-view="list"] #docs-all, #docs.big #docs-topics .soft, #docs[data-view="list"] footer { display: none; }
+  #docs:is(.big, [data-view="list"]) h2 { grid-area: 1 / 1; }
+  #docs.big #docs-topics button { padding: .5rem .75rem; border-color: transparent; font-weight: 500; }
+  #docs-topics button[aria-current] { background: var(--well); border-color: var(--field) !important; }
+  #docs-topics h3 { margin: 1.35rem 0 .6rem; font-size: .875rem; font-weight: 500; color: var(--soft); }
+  #docs-topics button { display: grid; gap: .15rem; width: 100%; margin-top: .5rem; padding: .8rem 1rem; text-align: left; border-color: var(--line); }
+  #docs.big #docs-topics button { margin-top: .1rem; }
+  #docs-topics .soft { font-weight: 400; overflow-wrap: anywhere; }
+  .docs-more, #docs-none { margin-top: 1.5rem; }
+  .docs-body article { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+  .docs-body h3 { margin: 1rem 0 0; font-size: 1rem; }
+  .docs-body ol, .docs-body ul { margin: 0; padding-left: 1.4rem; display: grid; gap: .6rem; }
+  .docs-body b { font-weight: 600; }
+  .docs-body code { overflow-wrap: anywhere; }
+  .docs-body dl { margin: 0; display: grid; gap: .25rem; }
+  .docs-body li dl { margin-top: .5rem; }
+  .docs-body dt { font-weight: 600; }
+  .docs-body dt:not(:first-child) { margin-top: .65rem; }
+  .docs-body dt code { font-weight: 500; }
+  .docs-body dl:is(.errors, .fixes) dt:not(:first-child) { margin-top: 1.1rem; }
+  .errors dt code { display: block; margin: .1rem 0 .15rem; }
+  .docs-body dd { margin: 0; color: var(--soft); }
+  .code { position: relative; }
+  .code pre { margin: 0; padding: .9rem 1rem 3rem; overflow-x: auto; background: var(--well); border: 1px solid var(--line); border-radius: 8px; line-height: 1.6; }
+  .code pre code { overflow-wrap: normal; }
+  .code button { position: absolute; right: .5rem; bottom: .5rem; min-height: 2rem; padding: .1rem .75rem; font-size: .875rem; }
+  .docs-body .steps { list-style: none; padding: 0; gap: 0; counter-reset: step; }
   .steps li { counter-increment: step; position: relative; padding: 0 0 1.35rem 2.75rem; }
   .steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 1.75rem; height: 1.75rem; display: grid; place-items: center; border-radius: 50%; background: var(--well); border: 1px solid var(--field); font-size: .875rem; font-weight: 600; }
   .steps li:not(:last-child)::after { content: ""; position: absolute; left: .85rem; top: 2.1rem; bottom: .35rem; border-left: 1px solid var(--field); }
   .steps li:last-child { padding-bottom: 0; }
   .steps b { display: block; line-height: 1.75rem; }
   .live { display: block; margin-top: .35rem; font-weight: 600; }
-  #help-topics { display: grid; gap: .5rem; }
-  #help-topics button { display: grid; gap: .15rem; padding: .85rem 1rem; text-align: left; border-color: var(--line); }
-  #help-topics .soft { font-weight: 400; }
-  #help footer { padding: .9rem 1.5rem; border-top: 1px solid var(--line); }
-  /* With enough room, the page moves over so the panel covers nothing. In a smaller window it
-     lies on top, but stays below the button at the top of each tab. */
-  @media (min-width: 72rem) {
-    #help { height: min(44rem, calc(100dvh - 2.5rem)); }
-    body:has(#help:not([hidden])) main { padding-right: 24.5rem; }
-  }
-  main { container: page / inline-size; }
-  @container page (max-width: 50rem) {
-    .view { padding-inline: 1.5rem; }
-    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    th, td { padding-inline: 1rem; }
-    .buttons { gap: .5rem; }
-  }
+  #docs footer { display: flex; justify-content: space-between; gap: 1rem; padding: .9rem 1.5rem; border-top: 1px solid var(--line); }
+  #docs footer .link { text-align: left; }
+  #docs-next { margin-left: auto; text-align: right !important; }
+
+  .setup { padding: 1.6rem 1.75rem; display: grid; gap: .9rem; justify-items: start; }
+  .setup ol { margin: 0; padding-left: 1.3rem; display: grid; gap: .5rem; }
 
   #toast { position: fixed; left: calc(50% + 132px); translate: -50%; bottom: 1.5rem; padding: .8rem 1.2rem; border-radius: 10px; background: var(--ink); color: var(--on); font-weight: 500; }
 
@@ -221,11 +234,11 @@
     dialog > form > .actions { padding-bottom: 1.5rem; }
     .pickers { grid-template-columns: minmax(0, 1fr); }
     #toast { left: 1rem; right: 1rem; translate: none; bottom: 5rem; }
-    .help-button, .help-button:hover { position: static; min-height: 0; padding: 5px; border: 0; background: none; box-shadow: none; }
-    .help-button .face { width: 34px; height: 34px; background: #ffffff1c; color: #fff; }
-    .help-button > span:last-child { display: none; }
-    #help { position: static; grid-area: 2 / 1 / 3 / 3; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
-    #help header, .help-body, #help footer { padding-inline: 1.25rem; }
+    .docs-button, .docs-button:hover { position: static; min-height: 0; padding: 5px; border: 0; background: none; box-shadow: none; }
+    .docs-button .face { width: 34px; height: 34px; background: #ffffff1c; color: #fff; }
+    .docs-button > span:last-child, #docs-size { display: none; }
+    #docs { position: static; grid-area: 2 / 1 / 3 / 3; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+    #docs header, .docs-body, .docs-list, #docs footer { padding-inline: 1.25rem; }
   }
 </style>
 </head>
@@ -238,12 +251,13 @@
     <a href="#ips">IPs</a>
     <a href="#domains">Domains</a>
     <a href="#routes">Routes</a>
+    <a href="#backends">Backends <span class="alert" id="backend-alert" hidden></span></a>
     <a href="#problems">Problems</a>
   </nav>
   <div class="side-end">
     <button type="button" class="update" id="update" data-open="update-dialog" hidden></button>
     <button type="button" class="version" data-open="update-dialog" title="Check for updates">Version <span data-version></span></button>
-    <button type="button" class="help-button" id="help-button" aria-expanded="false" aria-controls="help"><span class="face" aria-hidden="true">?</span><span>Help</span></button>
+    <button type="button" class="docs-button" id="docs-button" aria-expanded="false" aria-controls="docs"><span class="face" aria-hidden="true">?</span><span>Docs</span></button>
     <details class="me bell">
       <summary aria-label="Activity"><span class="face"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a4 4 0 0 0-4 4c0 3.500-1.500 5-1.500 5h11S12 9.500 12 6a4 4 0 0 0-4-4zM6.500 13.500a1.600 1.600 0 0 0 3 0"/></svg></span><span>Activity</span></summary>
       <div class="menu" id="activity"></div>
@@ -312,6 +326,24 @@
     <div class="card panel" id="routes-table"></div>
   </section>
 
+  <section class="view" id="backends" hidden>
+    <div class="top">
+      <div><h1 tabindex="-1">Backends</h1><p class="soft">The programs at home that answer calls. Add one here, then pick it on a route.</p></div>
+      <button type="button" class="primary" id="add-backend">Add backend</button>
+    </div>
+    <div class="card setup" id="backend-setup" hidden>
+      <h2>Connect OSapi Home first</h2>
+      <p class="soft">It's the part on your server that sends each call to the right backend.</p>
+      <ol>
+        <li>Install it on your server. It ends with a secret.</li>
+        <li>Point your tunnel at it.</li>
+        <li>Add the secret to your Worker's settings as <code>HOME_SECRET</code>.</li>
+      </ol>
+      <button type="button" data-docs="setup-home">Show me how</button>
+    </div>
+    <div class="card panel" id="backends-table"></div>
+  </section>
+
   <section class="view" id="problems" hidden>
     <div class="top"><div><h1 tabindex="-1">Problems</h1><p class="soft">Blocked calls and home server problems, newest first. During a flood only some are recorded.</p></div></div>
     <div class="filters" role="group" aria-label="Show">
@@ -323,126 +355,7 @@
   </section>
 </main>
 
-<section id="help" class="card" role="dialog" aria-labelledby="help-title" hidden>
-  <header>
-    <button type="button" class="link" id="help-all">All topics</button>
-    <button type="button" class="round" id="help-close" aria-label="Close help"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
-    <h2 id="help-title" tabindex="-1">Help</h2>
-  </header>
-  <div class="help-body" id="help-body">
-    <div id="help-topics" hidden></div>
-
-    <article data-topic="overview" data-title="How it works" data-about="What happens to a call, step by step" data-guide="what-it-does">
-      <p>OSapi stands between the internet and your server at home. It decides which calls get through.</p>
-      <h3>What happens to a call</h3>
-      <ol class="steps">
-        <li><b>Someone calls your API.</b> The call goes to <code data-live="address"></code> at Cloudflare, not straight to your home.</li>
-        <li><b>OSapi checks it.</b> Is the path on your <a href="#routes">Routes</a> tab? Can this website and this caller use it? If not, it stops here and your server never sees it. <span class="live" data-live="routes"></span></li>
-        <li><b>Your tunnel carries it home.</b> A tunnel is a private line between Cloudflare and your server, so you don't have to open any ports. <span class="live" data-live="home"></span></li>
-        <li><b>Your API answers.</b> The answer goes back the same way. OSapi doesn't keep a copy.</li>
-      </ol>
-      <h3>When your server is off</h3>
-      <p>Your page still opens, because it's at Cloudflare. Calls to your API fail until the server is back.</p>
-      <h3>On the Overview tab</h3>
-      <p>OSapi calls your server when you open the manager, and every minute after that. The boxes count what you've set up. Select one to go there.</p>
-    </article>
-
-    <article data-topic="services" data-title="Services and keys" data-about="Let a bot, script or other program in" data-guide="services">
-      <p>A service is a program that calls your API, such as a bot or a backup script. Each one gets its own key, which works like a password.</p>
-      <h3>Add one</h3>
-      <ol>
-        <li>Select <b>Add service</b> and give it a name.</li>
-        <li>Choose the routes it can use.</li>
-        <li>Copy the key. It's only shown once.</li>
-        <li>Have the program send it with every call:</li>
-      </ol>
-      <pre><code>curl -H "X-OSapi-Key: YOUR-KEY" \
-  <span data-live="origin"></span>/api/...</code></pre>
-      <h3>Good to know</h3>
-      <ul>
-        <li><b>Lost a key?</b> Revoke it and add the service again.</li>
-        <li><b>Did a key leak?</b> Revoke it. It stops working right away, and your other services keep working.</li>
-        <li><b>Never put a key in a web page</b> or an app you give to people. Anyone can read it there.</li>
-      </ul>
-    </article>
-
-    <article data-topic="ips" data-title="Allowed IPs" data-about="Let a place in without a key" data-guide="ips">
-      <p>An IP is the address a call comes from, such as your office. An allowed one can call routes set to <b>Allowed IP or key</b> without a key.</p>
-      <h3>Good to know</h3>
-      <ul>
-        <li><b>It lets in everyone there.</b> A whole house or office often shares one IP.</li>
-        <li><b>IPs change,</b> mostly at home and on phones. If someone suddenly can't get in, check this first.</li>
-        <li><b>Key only routes still need a key.</b></li>
-        <li><b>It can end by itself.</b> Choose for how long when you add it.</li>
-      </ul>
-      <p>To let in a program, use a <a href="#services">service</a> with a key instead.</p>
-    </article>
-
-    <article data-topic="domains" data-title="Allowed domains" data-about="Let pages on other websites call your API" data-guide="domains">
-      <p>This is only about web pages. A browser doesn't let a page on one website use an API on another, unless the API allows it.</p>
-      <h3>What the list does</h3>
-      <ul>
-        <li><b>Empty:</b> your own API decides which websites can call it.</li>
-        <li><b>One or more:</b> pages on those websites can call it. Pages on every other website are refused.</li>
-      </ul>
-      <p>Your own page, on the same address as your API, always works.</p>
-      <h3>It isn't a lock</h3>
-      <p>Browsers follow this list, but a program can pretend to be any website. So a domain never opens a private route. Use a <a href="#services">key</a> for that.</p>
-    </article>
-
-    <article data-topic="routes" data-title="Routes" data-about="Choose what can reach your server" data-guide="routes">
-      <p>A route is a path that calls can use, such as <code>/api/posts</code>. If a path isn't on this list, nothing gets through to it.</p>
-      <h3>Who can call it</h3>
-      <dl>
-        <dt>Allowed IP or key</dt><dd>A <a href="#services">service</a> with its key, or an <a href="#ips">allowed IP</a>. Either one is enough.</dd>
-        <dt>Key only</dt><dd>Always a service with its key.</dd>
-        <dt>Anyone</dt><dd>Everyone on the internet. Your API has to check who may do what.</dd>
-      </dl>
-      <p>For the first two, turn off <b>Any</b> to pick exactly which services and IPs get in.</p>
-      <h3>Paths</h3>
-      <dl>
-        <dt><code>/api/posts</code></dt><dd>Only that path</dd>
-        <dt><code>/api/posts/:id</code></dt><dd>One more part, such as <code>/api/posts/7</code></dd>
-        <dt><code>/api/files/*</code></dt><dd>Everything under it</dd>
-      </dl>
-      <h3>Methods</h3>
-      <p><code>GET</code> reads, <code>POST</code> adds, <code>PUT</code> and <code>PATCH</code> change, and <code>DELETE</code> removes. Only turn on the ones your API needs.</p>
-      <h3>Look at a route</h3>
-      <p>Select its path to open it. For a private route, the link works for 10 minutes, for that path only, and can't change anything. Anyone you send it to can open it until then.</p>
-    </article>
-
-    <article data-topic="problems" data-title="Problems" data-about="What each problem means, and how to fix it" data-guide="troubleshooting">
-      <p>These are calls that didn't get through. Under each one is the error the caller gets.</p>
-      <dl>
-        <dt>Blocked <code>access_denied</code></dt><dd>No key, a wrong key, or an IP that isn't allowed. Strangers trying things is normal, and this means they were stopped. If it's yours, edit the <a href="#routes">route</a> and check who you picked.</dd>
-        <dt>Website not allowed <code>domain_not_allowed</code></dt><dd>A page on another website tried to call your API. If it's yours, add it to <a href="#domains">Domains</a>.</dd>
-        <dt>Home offline <code>home_offline</code></dt><dd>Your server didn't answer. Check that the server, your API and the tunnel are running.</dd>
-        <dt>Home rejected the token <code>home_auth_failed</code></dt><dd>Your tunnel's lock refused OSapi. Check the service token and its policy in Cloudflare.</dd>
-      </dl>
-      <h3>Not listed here</h3>
-      <dl>
-        <dt><code>not_found</code></dt><dd>The path isn't on your Routes tab.</dd>
-        <dt><code>method_not_allowed</code></dt><dd>The route is there, but doesn't accept that method, such as <code>POST</code>.</dd>
-      </dl>
-    </article>
-
-    <article data-topic="words" data-title="Words used here" data-about="API, tunnel, key and more, in plain words" data-guide="what-it-does">
-      <dl>
-        <dt>API</dt><dd>The part of your server that programs and pages talk to.</dd>
-        <dt>Home server</dt><dd>The computer your API runs on.</dd>
-        <dt>Tunnel</dt><dd>A private line between Cloudflare and your home server.</dd>
-        <dt>Route</dt><dd>A path that calls can use, with rules for who can.</dd>
-        <dt>Private route</dt><dd>A route that isn't open to anyone. Callers need a key or an allowed IP.</dd>
-        <dt>Service</dt><dd>A program that calls your API.</dd>
-        <dt>Key</dt><dd>The password a service sends with every call.</dd>
-        <dt>IP</dt><dd>The internet address a call comes from.</dd>
-        <dt>Domain</dt><dd>The name of a website, such as <code>example.com</code>.</dd>
-      </dl>
-    </article>
-  </div>
-  <footer><a id="help-guide" target="_blank" rel="noopener">Read more in the full guide</a></footer>
-</section>
-
+__DOCS__
 <dialog id="key-dialog" aria-labelledby="key-title">
   <form>
     <h2 id="key-title">Add a service</h2>
@@ -505,6 +418,7 @@
       <label><input type="checkbox" name="methods" value="DELETE"> DELETE</label>
       <label><input type="checkbox" name="methods" value="OPTIONS"> OPTIONS</label>
     </div></fieldset>
+    <label id="route-backend">Send it to <select name="backend"></select></label>
     <label>Who can call it <select name="access" aria-describedby="access-help">
       <option value="private">Allowed IP or key</option><option value="key">Key only</option><option value="public">Anyone</option>
     </select></label>
@@ -519,6 +433,17 @@
       <div id="ip-choices"></div>
     </fieldset>
     </div>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="backend-dialog" aria-labelledby="backend-title">
+  <form>
+    <h2 id="backend-title"></h2>
+    <label>Name <input name="name" maxlength="60" required placeholder="Game server" autocomplete="off"></label>
+    <label>Address <input name="address" maxlength="300" required placeholder="192.168.1.50:3000" autocomplete="off" inputmode="url" aria-describedby="backend-help"></label>
+    <p class="soft" id="backend-help">The IP and port it runs on. For a program on the same machine as OSapi Home, use <code>127.0.0.1</code> and its port.</p>
     <p class="error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>
@@ -566,17 +491,25 @@
 
 <script type="module" nonce="__NONCE__">
   const $ = (id) => document.getElementById(id);
-  const PROBLEMS = { access_denied: "Blocked", domain_denied: "Website not allowed", home_offline: "Home offline", home_auth_failed: "Home rejected the token" };
+  const PROBLEMS = {
+    access_denied: "Blocked", domain_denied: "Website not allowed", backend_offline: "Backend offline", home_offline: "Home offline",
+    home_auth_failed: "Home rejected the token", home_secret_wrong: "Secret refused", home_part_missing: "OSapi Home missing",
+  };
+  const isBlocked = (kind) => kind === "access_denied" || kind === "domain_denied";
   const HOME = {
     online: "Home server is online",
     home_offline: "Home server is offline",
     home_auth_failed: "Home rejected the gateway's token",
     home_redirects: "Home server only sends redirects",
+    home_secret_wrong: "OSapi Home refused the secret",
+    home_part_missing: "OSapi Home isn't answering",
     gateway_misconfigured: "Gateway is not set up yet",
   };
   const ACCESS = { public: ["Anyone", "warn"], private: ["Allowed IP or key", "good"], key: ["Key only", "good"] };
-  const VIEWS = ["overview", "services", "ips", "domains", "routes", "problems"];
+  const VIEWS = ["overview", "services", "ips", "domains", "routes", "backends", "problems"];
   let state;
+  // What the last check of each backend said, by id.
+  let online = {};
   let filter = "";
 
   function el(tag, content, props = {}) {
@@ -676,6 +609,10 @@
     form.elements.path.value = route?.path ?? "/api/";
     form.elements.access.value = route?.access ?? "private";
     for (const box of form.querySelectorAll("[name=methods]")) box.checked = (route?.methods ?? ["GET"]).includes(box.value);
+    $("route-backend").hidden = state.backends.length === 0;
+    const to = $("route-backend").querySelector("select");
+    to.replaceChildren(...[["", "Default"], ...state.backends.map((b) => [b.id, `${b.name} (${b.address})`])].map(([value, text]) => el("option", text, { value })));
+    to.value = route?.backend ?? "";
     $("any-key").checked = !route?.keys;
     $("any-ip").checked = !route?.ips;
     choices("key-choices", state.keys.map((k) => [k.id, k.name]), route?.keys, "No services yet. Add one on the Services tab.");
@@ -765,13 +702,13 @@
   }
 
   const eventRow = (e) => [
-    when(e.at), el("span", PROBLEMS[e.kind] ?? e.kind, { className: e.kind.startsWith("home") ? "bad" : "" }),
+    when(e.at), el("span", PROBLEMS[e.kind] ?? e.kind, { className: isBlocked(e.kind) ? "" : "bad" }),
     code(e.method + " " + e.path), code(e.ip ?? "unknown"),
   ];
   const EVENT_HEADINGS = ["When", "Problem", "Request", "From"];
 
   function renderEvents() {
-    const rows = state.events.filter((e) => !filter || (e.kind.startsWith("home") ? "home" : "blocked") === filter).map(eventRow);
+    const rows = state.events.filter((e) => !filter || (isBlocked(e.kind) ? "blocked" : "home") === filter).map(eventRow);
     table("events-table", EVENT_HEADINGS, rows, filter ? "Nothing of this kind." : "No problems recorded.");
   }
 
@@ -859,11 +796,15 @@
         ? "It's the last one, so OSapi goes back to letting your API decide which websites can call it."
         : "Pages on it can no longer call your API.", "domains/" + d.id, "Domain removed"),
     ]), "No domains yet. Until you add one, your API decides which websites can call it.");
-    table("routes-table", ["Path", "Methods", "Who can call it", ""], routes.map((r) => {
+    const { backends } = state;
+    const some = backends.length > 0;
+    table("routes-table", ["Path", "Methods", "Who can call it", ...(some ? ["Goes to"] : []), ""], routes.map((r) => {
       const [text, className] = whoCanCall(r);
-      return [routeLink(r), r.methods.join(", "), el("span", text, { className: "state " + className }), routeButtons(r)];
+      const goesTo = backends.find((b) => b.id === r.backend)?.name ?? "Default";
+      return [routeLink(r), r.methods.join(", "), el("span", text, { className: "state " + className }), ...(some ? [goesTo] : []), routeButtons(r)];
     }), "No routes, so nothing can reach your home server. Add one to start.");
 
+    renderBackends();
     const limited = [...new Set(routes.filter((r) => r.access !== "public").map((r) => r.path))];
     $("key-routes").hidden = limited.length === 0;
     const chosen = [...new Set(routes.filter((r) => r.keys).map((r) => r.path))];
@@ -876,6 +817,41 @@
     }));
   }
 
+  function renderBackends() {
+    const { backends, routes, hasSecret } = state;
+    $("backend-setup").hidden = hasSecret;
+    $("backends-table").hidden = !hasSecret && backends.length === 0;
+    table("backends-table", ["Name", "Address", "Used by", "Status", ""], backends.map((b) => {
+      const used = [...new Set(routes.filter((r) => r.backend === b.id).map((r) => r.path))];
+      const [text, className] = { true: ["Online", "good"], false: ["Offline", "bad"] }[online[b.id]] ?? ["Not checked", "soft"];
+      const buttons = el("span", "", { className: "buttons" });
+      const edit = el("button", "Edit", { type: "button" });
+      edit.setAttribute("aria-label", `Edit ${b.name}`);
+      edit.addEventListener("click", () => editBackend(b));
+      buttons.append(edit, removeButton("Remove", b.name, `Remove ${b.name}?`, "The program itself keeps running.", "backends/" + b.id, "Backend removed"));
+      return [b.name, code(b.address), used.length ? code(used.slice(0, 2).join(", ") + (used.length > 2 ? ` +${used.length - 2}` : "")) : el("span", "No routes yet", { className: "soft" }),
+        el("span", text, { className: "state " + className }), buttons];
+    }), "No backends yet. Add one, then pick it on a route.");
+    const down = backends.filter((b) => online[b.id] === false);
+    $("backend-alert").hidden = down.length === 0;
+    $("backend-alert").textContent = down.length === 1 ? "Offline" : `${down.length} offline`;
+    live("backends", backends.length === 0 ? "You have no backends yet."
+      : down.length ? `${down.map((b) => b.name).join(", ")} ${down.length === 1 ? "is" : "are"} offline.` : `You have ${backends.length} ${backends.length === 1 ? "backend" : "backends"}.`, down.length ? "bad" : backends.length ? "good" : "");
+    live("secret", hasSecret ? "It's set." : "It isn't set yet.", hasSecret ? "good" : "warn");
+    live("home-host", state.homeOrigin?.includes(".") && !/^[\d.:]+$/.test(state.homeOrigin) ? state.homeOrigin : "home-api.example.com");
+    live("manage-host", location.hostname === "localhost" ? "manage.example.com" : location.host);
+  }
+
+  let editingBackend = null;
+  function editBackend(backend) {
+    editingBackend = backend;
+    showDialog("backend-dialog");
+    const form = $("backend-dialog").querySelector("form");
+    $("backend-title").textContent = backend ? "Edit backend" : "Add a backend";
+    form.elements.name.value = backend?.name ?? "";
+    form.elements.address.value = backend?.address ?? "";
+  }
+
   async function checkHome() {
     let ok = false, title = "Could not check the home server", detail = "";
     $("check-home").disabled = true;
@@ -883,10 +859,13 @@
       const h = await api("home");
       ok = h.state === "online";
       title = HOME[h.state] ?? h.state;
+      online = Object.fromEntries((h.backends ?? []).map((b) => [b.id, b.online]));
       detail = ok ? `Answered in ${h.ms} ms.`
         : { home_offline: "Check the server, your API and the tunnel.", home_auth_failed: "Check the service token and its policy.",
+            home_secret_wrong: "HOME_SECRET in your Worker's settings isn't the one on your server.",
+            home_part_missing: "Something else answered. Point your tunnel at OSapi Home, not at a reverse proxy, and run its installer again.",
             home_redirects: "Calls are sent back to the same address and never reach your API. Check that HOME_ORIGIN goes to your tunnel, not to a reverse proxy.",
-            gateway_misconfigured: "Check HOME_ORIGIN, ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET in the Worker's settings." }[h.state] ?? "";
+            gateway_misconfigured: "Check HOME_ORIGIN, ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET in your Worker's settings." }[h.state] ?? "";
       if (ok && (h.status === 401 || h.status === 403)) detail += ` It replied with ${h.status}, so check the service token if calls fail.`;
     } catch { /* The title already says it. */ }
     $("check-home").disabled = false;
@@ -897,6 +876,7 @@
     $("home-alert").textContent = title === HOME.home_offline ? "Offline" : "Problem";
     $("home-detail").textContent = detail;
     live("home", title + ".", ok ? "good" : "bad");
+    if (state) renderBackends();
   }
 
   function show(moveFocus) {
@@ -909,39 +889,90 @@
     const heading = $(name).querySelector("h1");
     document.title = heading.textContent + " - OSapi";
     if (moveFocus) heading.focus({ preventScroll: true });
-    if (!$("help").hidden) showTopic(name);
+    // Reading about a tab follows along. Anything else, such as the setup, stays where it is.
+    if (!$("docs").hidden && VIEWS.includes(topic) && $("docs").dataset.view === "topic") showTopic(name);
   }
 
-  const GUIDE = "https://github.com/Chupp-Development-Works/OSapi-api-gateway#";
-  const topics = [...document.querySelectorAll("#help [data-topic]")];
-  // Without a name, it lists every topic.
+  const articles = [...document.querySelectorAll("#docs [data-topic]")];
+  const titleOf = (name) => articles.find((a) => a.dataset.topic === name).dataset.title;
+  const mark = (button, current) => (current ? button.setAttribute("aria-current", "true") : button.removeAttribute("aria-current"));
+  let topic = "overview";
   function showTopic(name) {
-    const topic = topics.find((t) => t.dataset.topic === name);
-    for (const t of topics) t.hidden = t !== topic;
-    $("help-topics").hidden = Boolean(topic);
-    $("help-all").hidden = !topic;
-    $("help-title").textContent = topic ? topic.dataset.title : "Help";
-    $("help-guide").href = GUIDE + (topic?.dataset.guide ?? "contents");
-    $("help-body").scrollTop = 0;
+    topic = name;
+    $("docs").dataset.view = "topic";
+    for (const a of articles) a.hidden = a.dataset.topic !== name;
+    for (const b of $("docs-topics").querySelectorAll("button")) mark(b, b.value === name);
+    $("docs-title").textContent = titleOf(name);
+    const at = articles.findIndex((a) => a.dataset.topic === name);
+    for (const [id, other] of [["docs-back", articles[at - 1]], ["docs-next", articles[at + 1]]]) {
+      $(id).hidden = !other;
+      $(id).textContent = other ? `${id === "docs-back" ? "Back" : "Next"}: ${other.dataset.title}` : "";
+      $(id).dataset.docs = other?.dataset.topic ?? "";
+    }
+    $("docs-body").scrollTop = 0;
   }
-  function openHelp(open) {
-    $("help").hidden = !open;
-    $("help-button").setAttribute("aria-expanded", String(open));
-    if (open) showTopic(VIEWS.find((id) => !$(id).hidden));
-    $(open ? "help-title" : "help-button").focus({ preventScroll: true });
+  function showList() {
+    $("docs").dataset.view = "list";
+    $("docs-title").textContent = "Docs";
+    $("docs-back").hidden = $("docs-next").hidden = true;
   }
-  $("help-topics").append(...topics.map((t) => {
-    const button = el("button", el("span", t.dataset.title), { type: "button" });
-    button.append(el("span", t.dataset.about, { className: "soft" }));
-    button.addEventListener("click", () => { showTopic(t.dataset.topic); $("help-title").focus({ preventScroll: true }); });
-    return button;
-  }));
-  $("help-button").addEventListener("click", () => openHelp($("help").hidden));
-  $("help-close").addEventListener("click", () => openHelp(false));
-  $("help-all").addEventListener("click", () => { showTopic(""); $("help-title").focus({ preventScroll: true }); });
-  // On a phone the panel covers the page, so going to a tab closes it.
+  function openDocs(open, name) {
+    $("docs").hidden = !open;
+    $("docs-button").setAttribute("aria-expanded", String(open));
+    if (open) showTopic(name ?? (VIEWS.includes(topic) ? VIEWS.find((id) => !$(id).hidden) : topic));
+    $(open ? "docs-title" : "docs-button").focus({ preventScroll: true });
+  }
+  // Finds topics that have every word, and shows the text around the first one.
+  function searchDocs() {
+    const words = $("docs-search").value.toLowerCase().split(/\s+/).filter(Boolean);
+    let group = "";
+    const found = articles.flatMap((a) => {
+      const text = a.textContent.replace(/\s+/g, " ").trim();
+      const all = `${a.dataset.title} ${a.dataset.about} ${text}`.toLowerCase();
+      if (!words.every((w) => all.includes(w))) return [];
+      const at = words.length ? text.toLowerCase().indexOf(words[0]) : -1;
+      const from = Math.max(0, text.lastIndexOf(" ", at - 25) + 1);
+      const button = el("button", el("span", a.dataset.title), { type: "button", value: a.dataset.topic });
+      button.append(el("span", at === -1 ? a.dataset.about : `${from ? "... " : ""}${text.slice(from, at + 70)}...`, { className: "soft" }));
+      button.dataset.docs = a.dataset.topic;
+      mark(button, a.dataset.topic === topic);
+      const heading = !words.length && a.dataset.group !== group ? [el("h3", group = a.dataset.group)] : [];
+      return [...heading, button];
+    });
+    $("docs-topics").replaceChildren(...found);
+    $("docs-none").hidden = found.length > 0;
+  }
+  for (const pre of document.querySelectorAll("#docs pre")) {
+    const box = el("div", "", { className: "code" });
+    pre.replaceWith(box);
+    const copy = el("button", "Copy", { type: "button" });
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent);
+        copy.textContent = "Copied";
+        setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+      } catch {
+        getSelection().selectAllChildren(pre);
+      }
+    });
+    box.append(pre, copy);
+  }
+  searchDocs();
+  $("docs-search").addEventListener("input", searchDocs);
+  $("docs-button").addEventListener("click", () => openDocs(true));
+  $("docs-close").addEventListener("click", () => openDocs(false));
+  $("docs-all").addEventListener("click", () => { showList(); $("docs-search").focus({ preventScroll: true }); });
+  $("docs-size").addEventListener("click", () => {
+    const big = $("docs").classList.toggle("big");
+    $("docs-size").setAttribute("aria-pressed", String(big));
+    // Both sides show at the bigger size, so there has to be a topic next to the list.
+    if (big && $("docs").dataset.view === "list") showTopic(topic);
+  });
   addEventListener("click", (event) => {
-    if (!$("help").hidden && event.target.closest("a[href^='#']") && matchMedia("(max-width: 47rem)").matches) openHelp(false);
+    const link = event.target.closest("[data-docs]");
+    if (link?.dataset.docs) return openDocs(true, link.dataset.docs);
+    // On a phone the docs cover the page, so going to a tab closes them.
+    if (!$("docs").hidden && event.target.closest("a[href^='#']") && matchMedia("(max-width: 47rem)").matches) openDocs(false);
   });
   function live(name, text, className = "") {
     for (const node of document.querySelectorAll(`[data-live="${name}"]`)) {
@@ -992,10 +1023,16 @@
     toast("Domain allowed. It takes a few seconds to apply.");
   });
   onSubmit($("route-dialog"), async (data) => {
-    await api("routes", "POST", { id: editing?.id, path: data.get("path"), methods: data.getAll("methods"), access: data.get("access"), keys: routeKeys(), ips: routeIps() });
+    await api("routes", "POST", { id: editing?.id, path: data.get("path"), methods: data.getAll("methods"), access: data.get("access"), keys: routeKeys(), ips: routeIps(), backend: data.get("backend") || null });
     toast(editing ? "Route saved. It takes a few seconds to apply." : "Route added. It takes a few seconds to apply.");
   });
   $("add-route").addEventListener("click", () => editRoute(null));
+  $("add-backend").addEventListener("click", () => editBackend(null));
+  onSubmit($("backend-dialog"), async (data) => {
+    await api("backends", "POST", { id: editingBackend?.id, name: data.get("name"), address: data.get("address") });
+    toast(editingBackend ? "Backend saved. It takes a few seconds to apply." : "Backend added. Now pick it on a route.");
+    setTimeout(checkHome);
+  });
   $("route-dialog").querySelector("[name=access]").addEventListener("change", explainAccess);
   $("any-key").addEventListener("change", explainAccess);
   $("any-ip").addEventListener("change", explainAccess);
@@ -1013,7 +1050,7 @@
   addEventListener("keydown", (event) => {
     const open = menus.find((menu) => menu.open);
     if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
-    if (!open) return $("help").hidden || openHelp(false);
+    if (!open) return $("docs").hidden || openDocs(false);
     closeMenus();
     open.querySelector("summary").focus();
   });

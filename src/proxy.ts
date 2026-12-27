@@ -1,3 +1,4 @@
+import type { Backend } from "./backends.ts";
 import { withoutToken } from "./view.ts";
 
 export interface Env {
@@ -6,15 +7,22 @@ export interface Env {
   HOME_ORIGIN?: string;
   ACCESS_CLIENT_ID?: string;
   ACCESS_CLIENT_SECRET?: string;
+  /** Shared with OSapi Home. Only needed for backends. */
+  HOME_SECRET?: string;
   MANAGE_HOST?: string;
   MANAGE_TEAM?: string;
   MANAGE_AUD?: string;
 }
 
+export type HomeProblem = "home_offline" | "home_auth_failed" | "home_part_missing" | "home_secret_wrong" | "backend_offline";
+
 export interface ProxyResult {
   response: Response;
-  problem?: "home_offline" | "home_auth_failed";
+  problem?: HomeProblem;
 }
+
+/** Asks OSapi Home itself for an answer, instead of something behind it. */
+export const HOME_CHECK = "home check";
 
 const HOP_BY_HOP = [
   "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -24,6 +32,9 @@ const HOP_BY_HOP = [
 // Cloudflare returns these itself when the tunnel or the service behind it is down.
 const OFFLINE_STATUSES = new Set([502, 504, 520, 521, 522, 523, 524, 530]);
 
+/** What OSapi Home says went wrong. */
+const HOME_ERRORS: Record<string, HomeProblem | undefined> = { secret: "home_secret_wrong", backend_offline: "backend_offline" };
+
 const CLOUDFLARE_COOKIE = /^\s*(?:cf_|__cf)/i;
 
 export async function proxyToHome(
@@ -31,9 +42,15 @@ export async function proxyToHome(
   env: Env,
   timeoutMs: number,
   caller: string,
+  to?: Backend | typeof HOME_CHECK,
 ): Promise<ProxyResult> {
   const origin = parseOrigin(env);
   if (!origin) return { response: gatewayError(500, "gateway_misconfigured") };
+  const secret = env.HOME_SECRET?.trim();
+  if (to && !secret) {
+    console.error("HOME_SECRET is not set, so calls can't be sent to a backend");
+    return { response: gatewayError(500, "gateway_misconfigured") };
+  }
 
   const incoming = new URL(request.url);
   // Assign the parts instead of resolving a relative URL: a path such as
@@ -41,6 +58,15 @@ export async function proxyToHome(
   const target = new URL(origin);
   target.pathname = incoming.pathname;
   target.search = withoutToken(incoming.search);
+
+  const sent = requestHeaders(request, incoming, env, caller);
+  // The secret only goes along when it's needed. Without a backend, the tunnel may lead
+  // straight to someone's API.
+  if (to && secret) {
+    sent.set("x-osapi-secret", secret);
+    if (to === HOME_CHECK) sent.set("x-osapi-check", "home");
+    else sent.set("x-osapi-backend", to.address);
+  }
 
   // Cleared once headers arrive, so long downloads are not cut off.
   const abort = new AbortController();
@@ -50,7 +76,7 @@ export async function proxyToHome(
   try {
     response = await fetch(target, {
       method: request.method,
-      headers: requestHeaders(request, incoming, env, caller),
+      headers: sent,
       body: request.body,
       duplex: "half", // Required by Node when the body is a stream.
       redirect: "manual",
@@ -64,15 +90,17 @@ export async function proxyToHome(
     clearTimeout(timer);
   }
 
-  if (OFFLINE_STATUSES.has(response.status)) {
+  // An answer that came through OSapi Home is marked, so a 502 of a backend itself can
+  // be told apart from one that Cloudflare made because the tunnel is down.
+  const throughHome = response.headers.has("x-osapi-home");
+  if (!throughHome && OFFLINE_STATUSES.has(response.status)) {
     console.error("home unreachable, status", response.status);
     await response.body?.cancel();
     return homeOffline();
   }
 
   const headers = new Headers(response.headers);
-  for (const name of HOP_BY_HOP) headers.delete(name);
-  headers.delete("cf-access-jwt-assertion");
+  for (const name of [...HOP_BY_HOP, "cf-access-jwt-assertion", "x-osapi-home", "x-osapi-error"]) headers.delete(name);
 
   // Access can answer a service token with a CF_Authorization cookie. Passing it
   // on would hand every visitor a key to the tunnel hostname.
@@ -81,18 +109,28 @@ export async function proxyToHome(
     if (!CLOUDFLARE_COOKIE.test(cookie)) headers.append("set-cookie", cookie);
   }
 
+  const backend = typeof to === "object" ? to : undefined;
   const location = response.headers.get("location");
   if (location) {
-    const to = URL.canParse(location, target) ? new URL(location, target) : null;
-    if (to?.hostname.endsWith(".cloudflareaccess.com")) {
+    const goes = URL.canParse(location, target) ? new URL(location, target) : null;
+    if (goes?.hostname.endsWith(".cloudflareaccess.com")) {
       console.error("Access sent a login redirect: check the service token and Service Auth policy");
       await response.body?.cancel();
       return { response: gatewayError(502, "home_auth_failed"), problem: "home_auth_failed" };
     }
-    // Keep visitors on the gateway instead of sending them to the tunnel hostname.
-    if (to?.host === target.host) {
-      headers.set("location", incoming.origin + to.pathname + to.search + to.hash);
+    // Keep visitors on the gateway instead of sending them to the tunnel or the backend.
+    if (goes && (goes.host === target.host || goes.origin === backend?.address)) {
+      headers.set("location", incoming.origin + goes.pathname + goes.search + goes.hash);
     }
+  }
+
+  const problem = throughHome ? HOME_ERRORS[response.headers.get("x-osapi-error") ?? ""] : to && "home_part_missing";
+  if (problem) {
+    console.error("home could not pass the call on:", problem);
+    await response.body?.cancel();
+    return problem === "backend_offline"
+      ? { response: gatewayError(503, problem, { "retry-after": "30" }), problem }
+      : { response: gatewayError(502, problem), problem };
   }
 
   return {
