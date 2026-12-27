@@ -160,9 +160,9 @@ test("OSapi Home: its own trouble is told apart from a backend's answer", async 
   const ask = async (status: number, headers: Record<string, string> = {}, to: typeof backend | typeof HOME_CHECK | null = backend) => {
     marked = false;
     reply = (_req, res) => res.writeHead(status, headers).end("body");
-    const { response, problem } = await proxyToHome(new Request("https://site.test/casino/x?osapi_token=t&a=1"), env as never, 300, "public", container, to ?? undefined);
+    const { response, problem, reason } = await proxyToHome(new Request("https://site.test/casino/x?osapi_token=t&a=1"), env as never, 300, "public", container, to ?? undefined);
     marked = true;
-    return { status: response.status, problem, text: await response.text(), headers: response.headers };
+    return { status: response.status, problem, reason, text: await response.text(), headers: response.headers };
   };
   const home = { "x-osapi-home": "1" };
   const fine = await ask(200, home);
@@ -177,7 +177,8 @@ test("OSapi Home: its own trouble is told apart from a backend's answer", async 
   assert.equal((await ask(403, { ...home, "x-osapi-error": "secret" })).problem, "home_secret_wrong");
   assert.equal((await ask(200)).problem, "home_part_missing");
   assert.equal((await ask(301, { location: `${container.address}/casino/x` })).problem, "home_part_missing");
-  assert.equal((await ask(403, { ...home, "x-osapi-error": "address" })).problem, "home_not_allowed");
+  const refused = await ask(403, { ...home, "x-osapi-error": "address", "x-osapi-seen": "192.168.1.9" });
+  assert.deepEqual([refused.problem, refused.reason, refused.text], ["home_not_allowed", "192.168.1.9", '{"error":"home_not_allowed"}']);
   assert.equal((await ask(302, { ...home, location: "https://team.cloudflareaccess.com/x" })).problem, undefined, "a backend may have its own login");
   assert.equal((await ask(302, { ...home, location: "http://192.168.1.50:3000/login" })).headers.get("location"), "https://site.test/login");
   assert.equal((await ask(200, {}, null)).problem, "home_part_missing", "also without a backend");

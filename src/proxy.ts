@@ -111,7 +111,7 @@ export async function proxyToHome(
   }
 
   const headers = new Headers(response.headers);
-  for (const name of [...HOP_BY_HOP, "cf-access-jwt-assertion", "x-osapi-home", "x-osapi-error"]) headers.delete(name);
+  for (const name of [...HOP_BY_HOP, "cf-access-jwt-assertion", "x-osapi-home", "x-osapi-error", "x-osapi-seen"]) headers.delete(name);
 
   // Those names belong to Cloudflare. One of them is the login of the manager.
   headers.delete("set-cookie");
@@ -135,7 +135,7 @@ export async function proxyToHome(
     await response.body?.cancel();
     return problem === "backend_offline"
       ? { response: gatewayError(503, problem, { "retry-after": "30" }), problem }
-      : { response: gatewayError(502, problem), problem };
+      : { response: gatewayError(502, problem), problem, reason: response.headers.get("x-osapi-seen") ?? undefined };
   }
 
   return {

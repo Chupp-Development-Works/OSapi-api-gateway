@@ -2,7 +2,7 @@
   "name": "osapi",
   "private": true,
   "type": "module",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "engines": {
     "node": ">=22.19.0"
   },
