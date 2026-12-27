@@ -9,6 +9,8 @@
   // This gives the gateway a workers.dev address, so it can be tried before a domain is
   // added. The manager never answers there. Set it to false once your domain works.
   "workers_dev": true,
+  // Keep settings that were added in the dashboard as plain variables instead of secrets.
+  "keep_vars": true,
   "preview_urls": false,
   // The manager's font and icons, served as they are instead of being bundled.
   "rules": [{ "type": "Data", "globs": ["**/*.woff2", "**/*.png"], "fallthrough": true }],
