@@ -80,7 +80,9 @@ Do the steps in this order, so nothing is public before its lock is in place.
 2. Create a self-hosted Access application for `home-api.example.com`. Give it one policy
    with the action **Service Auth** that includes only that token. Turn on strict service
    token authentication if it is offered.
-3. Make your API listen on `127.0.0.1` only, or on a private container network.
+3. Make your API listen on `127.0.0.1` only. If the API and cloudflared are in separate
+   containers, let it listen on its LAN address instead, and use a firewall so that only
+   the cloudflared container can reach its port. See the Debian example below.
 4. Point the tunnel at it with `demo/cloudflared/config.example.yml`. Keep the `access`
    block: it makes cloudflared reject requests that did not pass Access. For a tunnel
    managed in the dashboard, the same setting is called Protect with Access.
@@ -115,6 +117,24 @@ locked until `MANAGE_TEAM` and `MANAGE_AUD` are correct, and checks the login it
 removing the Access application locks it instead of opening it.
 
 The demo guestbook has no spam protection or moderation. Do not leave it public.
+
+### Example: the demo API on Debian
+
+OSapi itself runs on Cloudflare, so nothing from it is installed at home. This puts the
+demo API in its own Debian 12 or 13 container, using nginx and PHP-FPM. Run it as root
+from a copy of this repository:
+
+    apt update && apt install -y nginx php-fpm php-sqlite3
+    install -d /opt/osapi-home
+    install -d -o www-data -g www-data -m 750 /var/lib/osapi-home
+    install -m 644 demo/home-api/index.php /opt/osapi-home/index.php
+    install -m 644 demo/nginx/osapi-home.conf /etc/nginx/sites-available/osapi-home
+    ln -s ../sites-available/osapi-home /etc/nginx/sites-enabled/osapi-home
+    nginx -t && systemctl reload nginx
+    curl -i http://127.0.0.1:8080/api/posts
+
+Then allow port 8080 only from the cloudflared container, and point the tunnel at
+`http://API_CONTAINER_IP:8080`.
 
 ## Gateway errors
 
