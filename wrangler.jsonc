@@ -23,7 +23,6 @@
   },
   // The way to your container: your own private network, through your Cloudflare Tunnel.
   // This is the same for every account. The container's IP is entered in the manager.
-  "vpc_networks": [{ "binding": "HOME_NETWORK", "network_id": "cf1:network" }],
   "d1_databases": [
     // No database_id on purpose: Cloudflare creates the database on the first deploy.
     { "binding": "DB", "database_name": "osapi" }
