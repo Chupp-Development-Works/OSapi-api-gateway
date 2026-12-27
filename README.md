@@ -52,9 +52,10 @@ You'll set up three addresses:
 
 This installs a small guestbook API to try OSapi with. Already have an API? [Use your own](#use-your-own-api) and go to step 2.
 
-**Debian 12 or 13.** Use a container or VM of its own, and run this as root:
+**Debian 12 or 13.** Use a container or VM of its own. Copy all of this and run it as root:
 
 ```sh
+apt update && apt install -y curl
 curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/home-debian.sh | bash
 ```
 
@@ -271,6 +272,7 @@ If Git reports a conflict in `gateway.config.ts`, keep your own routes. In `wran
 | The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address. |
 | `manage.example.com` shows `not_found` or the guestbook | `MANAGE_HOST` doesn't match the address you opened. |
 | Services are asked to sign in | Access covers `api.example.com`. Remove it there, and turn off **Protect this Worker behind Access**. |
+| `curl: command not found`, or `404 Not Found` from `apt` | Run `apt update && apt install -y curl`, then the installer again. |
 | The Debian installer says the API doesn't answer | Run `journalctl -u osapi`. Something else may be using port 8080. |
 
 A 502 or 504 from your own API also shows as `home_offline`, because it looks the same as one from Cloudflare.
@@ -279,7 +281,7 @@ A 502 or 504 from your own API also shows as `home_offline`, because it looks th
 
 You need [Node.js](https://nodejs.org) 22.19 or newer. On Debian and Ubuntu, the Linux command offers to install it for you.
 
-**Linux and macOS**
+**Linux and macOS.** A new Debian or Ubuntu machine needs `apt update && apt install -y curl` first.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Chupp-Development-Works/OSapi-api-gateway/main/install/install.sh | sh
