@@ -14,6 +14,8 @@ rate limits and an admin page are planned.
 
 Needs Node 22.19 or newer, and PHP 8.1 or newer with SQLite for the demo API.
 
+    git clone https://github.com/Chupp-Development-Works/api-gateway.git
+    cd api-gateway
     npm install
     cp .dev.vars.example .dev.vars
     php -S 127.0.0.1:8080 demo/home-api/index.php   # terminal 1
@@ -92,3 +94,11 @@ and 100 MB per request body on Free and Pro. Do not use this to serve video or l
 ## Tests
 
     npm run check
+
+## License
+
+API Gateway is open source under the [GNU Affero General Public License, version 3](LICENSE).
+If you change it and other people use your version, even only over the internet, you have to
+offer them the source code of that version under the same license.
+
+This is a summary. The license itself is what counts.
