@@ -10,6 +10,8 @@
   // added. The manager never answers there. Set it to false once your domain works.
   "workers_dev": true,
   "preview_urls": false,
+  // The manager's font and icons, served as they are instead of being bundled.
+  "rules": [{ "type": "Data", "globs": ["**/*.woff2", "**/*.png"], "fallthrough": true }],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

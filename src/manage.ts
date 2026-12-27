@@ -1,11 +1,26 @@
 import { createKey, hashKey, now } from "./access.ts";
+import { LATEST_ADDRESS } from "./address.ts";
 import type { GatewayConfig } from "./config.ts";
 import { rangeProblem } from "./ip.ts";
 import { verifyAccessJwt } from "./jwt.ts";
 import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
 import { withTables } from "./schema.ts";
+import { isNewer, latestVersion, version } from "./update.ts";
 
 const MAX_DAYS = 3650;
+const ACTIVITY_KEPT = 200;
+
+export interface Files {
+  page: string;
+  font: ArrayBuffer;
+  cloudflare: ArrayBuffer;
+}
+
+/** The round button in the manager shows how you signed in. */
+interface Account {
+  provider: "cloudflare" | "local";
+  name: string;
+}
 
 // These settings are typed by hand, and Cloudflare itself shows them as full URLs.
 const bareHost = (value = "") => value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
@@ -14,40 +29,55 @@ export function isManageHost(hostname: string, env: Env): boolean {
   return Boolean(env.MANAGE_HOST) && hostname === bareHost(env.MANAGE_HOST);
 }
 
-export async function handleManage(request: Request, env: Env, cfg: GatewayConfig, page: string): Promise<Response> {
+export async function handleManage(request: Request, env: Env, cfg: GatewayConfig, files: Files): Promise<Response> {
   const url = new URL(request.url);
-  const user = await signedInUser(request, url, env);
-  if (!user) return gatewayError(403, "sign_in_required");
+  const account = await signedIn(request, url, env);
+  if (!account) return gatewayError(403, "sign_in_required");
 
   const [, section, collection, id, extra] = url.pathname.split("/");
-  if (request.method === "GET" && url.pathname === "/") return html(page);
+  if (request.method === "GET" && url.pathname === "/") return html(files.page);
+  if (request.method === "GET" && url.pathname === "/font.woff2") return file(files.font, "font/woff2");
+  if (request.method === "GET" && url.pathname === "/cloudflare.png") return file(files.cloudflare, "image/png");
   if (section !== "api" || extra !== undefined) return gatewayError(404, "not_found");
   await withTables(env.DB);
 
   if (request.method === "GET" && id === undefined) {
-    if (collection === "state") return state(request, env, cfg, user);
+    if (collection === "state") return state(request, env, cfg, account);
     if (collection === "home") return homeStatus(request, env, cfg);
+    if (collection === "update") {
+      const latest = await latestVersion();
+      return json({ latest, isOld: latest !== null && isNewer(latest, version) });
+    }
   }
 
   // The Access session cookie is sent on requests started by other sites too.
   if (request.headers.get("origin") !== url.origin) return gatewayError(403, "wrong_origin");
 
+  const log = (what: string) => logActivity(env.DB, account.name, what);
   if (request.method === "POST" && id === undefined) {
     const input = await request.json().catch(() => null);
     if (!input || typeof input !== "object") return invalid("Send a JSON object.");
-    if (collection === "keys") return addKey(input as Record<string, unknown>, env, cfg);
-    if (collection === "ips") return addIp(input as Record<string, unknown>, env);
+    if (collection === "keys") return addKey(input as Record<string, unknown>, env, cfg, log);
+    if (collection === "ips") return addIp(input as Record<string, unknown>, env, log);
   }
   if (request.method === "DELETE" && id) {
-    if (collection === "keys") return remove(env.DB.prepare("DELETE FROM service_keys WHERE id = ?").bind(id));
-    if (collection === "ips") return remove(env.DB.prepare("DELETE FROM allowed_ips WHERE id = ?").bind(id));
+    if (collection === "keys") {
+      const gone = await env.DB.prepare("DELETE FROM service_keys WHERE id = ? RETURNING name").bind(id).first<{ name: string }>();
+      if (gone) await log(`Revoked the key for ${gone.name}`);
+      return gone ? json({ ok: true }) : gatewayError(404, "not_found");
+    }
+    if (collection === "ips") {
+      const gone = await env.DB.prepare("DELETE FROM allowed_ips WHERE id = ? RETURNING range, label").bind(id).first<{ range: string; label: string }>();
+      if (gone) await log(`Removed the IP ${gone.range} (${gone.label})`);
+      return gone ? json({ ok: true }) : gatewayError(404, "not_found");
+    }
   }
   return gatewayError(404, "not_found");
 }
 
-async function signedInUser(request: Request, url: URL, env: Env): Promise<string | null> {
+async function signedIn(request: Request, url: URL, env: Env): Promise<Account | null> {
   // Cloudflare never routes a request for "localhost", so this only happens in local development.
-  if (url.hostname === "localhost") return "local development";
+  if (url.hostname === "localhost") return { provider: "local", name: "Local testing" };
   const team = bareHost(env.MANAGE_TEAM).replace(/\.cloudflareaccess\.com$/, "");
   const aud = env.MANAGE_AUD?.trim();
   if (!team || !aud) {
@@ -56,22 +86,28 @@ async function signedInUser(request: Request, url: URL, env: Env): Promise<strin
   }
   // Checked here as well, so a removed Access application locks the manager instead of opening it.
   const token = request.headers.get("cf-access-jwt-assertion");
-  return token ? verifyAccessJwt(token, team, aud) : null;
+  const name = token ? await verifyAccessJwt(token, team, aud) : null;
+  return name ? { provider: "cloudflare", name } : null;
 }
 
-async function state(request: Request, env: Env, cfg: GatewayConfig, user: string): Promise<Response> {
-  const [keys, ips, events] = await env.DB.batch([
+async function state(request: Request, env: Env, cfg: GatewayConfig, account: Account): Promise<Response> {
+  const [keys, ips, events, activity, address] = await env.DB.batch([
     env.DB.prepare("SELECT id, name, paths, created_at, last_used_at FROM service_keys ORDER BY created_at DESC"),
     env.DB.prepare("SELECT id, range, label, created_at, expires_at FROM allowed_ips ORDER BY created_at DESC"),
     env.DB.prepare("SELECT at, kind, method, path, ip FROM events ORDER BY id DESC LIMIT 200"),
+    env.DB.prepare("SELECT at, who, what FROM activity ORDER BY id DESC LIMIT 50"),
+    env.DB.prepare(LATEST_ADDRESS),
   ]);
   return json({
-    user,
+    account,
+    version,
     yourIp: request.headers.get("cf-connecting-ip"),
     routes: cfg.routes.map((r) => ({ path: r.path, methods: r.methods, access: r.access ?? "private" })),
     keys: (keys!.results as { paths: string }[]).map((k) => ({ ...k, paths: JSON.parse(k.paths) })),
     ips: ips!.results,
     events: events!.results,
+    activity: activity!.results,
+    address: (address!.results as { origin: string }[])[0]?.origin ?? null,
   });
 }
 
@@ -89,7 +125,9 @@ async function homeStatus(request: Request, env: Env, cfg: GatewayConfig): Promi
   });
 }
 
-async function addKey(input: Record<string, unknown>, env: Env, cfg: GatewayConfig): Promise<Response> {
+type Log = (what: string) => Promise<void>;
+
+async function addKey(input: Record<string, unknown>, env: Env, cfg: GatewayConfig, log: Log): Promise<Response> {
   const name = text(input.name, 60);
   if (!name) return invalid("Give the key a name of up to 60 characters.");
   const paths = input.paths;
@@ -100,10 +138,11 @@ async function addKey(input: Record<string, unknown>, env: Env, cfg: GatewayConf
   await env.DB.prepare("INSERT INTO service_keys (id, name, hash, paths, created_at) VALUES (?, ?, ?, ?, ?)")
     .bind(crypto.randomUUID(), name, await hashKey(key), JSON.stringify([...new Set(paths)]), now())
     .run();
+  await log(`Made a key for ${name}`);
   return json({ key }, 201);
 }
 
-async function addIp(input: Record<string, unknown>, env: Env): Promise<Response> {
+async function addIp(input: Record<string, unknown>, env: Env, log: Log): Promise<Response> {
   const label = text(input.label, 60);
   if (!label) return invalid("Give the address a label of up to 60 characters.");
   const range = text(input.range, 60)?.toLowerCase() ?? "";
@@ -120,13 +159,24 @@ async function addIp(input: Record<string, unknown>, env: Env): Promise<Response
     `INSERT INTO allowed_ips (id, range, label, created_at, expires_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (range) DO UPDATE SET label = excluded.label, expires_at = excluded.expires_at`,
   ).bind(crypto.randomUUID(), range, label, now(), expires).run();
+  await log(`Allowed the IP ${range} (${label})`);
   return json({ ok: true }, 201);
 }
 
-async function remove(statement: D1PreparedStatement): Promise<Response> {
-  const { meta } = await statement.run();
-  return meta.changes ? json({ ok: true }) : gatewayError(404, "not_found");
+async function logActivity(db: D1Database, who: string, what: string): Promise<void> {
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO activity (at, who, what) VALUES (?, ?, ?)").bind(now(), who, what),
+      db.prepare("DELETE FROM activity WHERE id <= (SELECT MAX(id) FROM activity) - ?").bind(ACTIVITY_KEPT),
+    ]);
+  } catch (error) {
+    // The change itself worked, so it must not look like it failed.
+    console.error("could not record activity", String(error));
+  }
 }
+
+const file = (data: ArrayBuffer, type: string) =>
+  new Response(data, { headers: { "content-type": type, "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
 
 function text(value: unknown, max: number): string | null {
   const trimmed = typeof value === "string" ? value.trim() : "";
@@ -148,7 +198,7 @@ function html(page: string): Response {
       "x-content-type-options": "nosniff",
       "content-security-policy":
         `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; ` +
-        "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     },
   });
 }

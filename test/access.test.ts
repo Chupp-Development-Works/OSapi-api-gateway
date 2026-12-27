@@ -4,6 +4,8 @@ import { defineConfig, type Route } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
 import { ipInRange, rangeProblem } from "../src/ip.ts";
 import { handleManage, isManageHost } from "../src/manage.ts";
+import { LATEST_ADDRESS, rememberAddress } from "../src/address.ts";
+import { isNewer } from "../src/update.ts";
 import { testDb } from "./d1.ts";
 
 const cfg = defineConfig({
@@ -59,8 +61,9 @@ async function manage(method: string, path: string, body?: object, headers: Reco
     method,
     body: body && JSON.stringify(body),
     headers: { "cf-access-jwt-assertion": await jwt(), origin: MANAGE, ...headers },
-  }), env, cfg, "<p>__NONCE__</p>");
+  }), env, cfg, files);
 }
+const files = { page: "<p>__NONCE__</p>", font: new ArrayBuffer(4), cloudflare: new ArrayBuffer(4) };
 const newKey = async (paths: string[] = []) =>
   ((await (await manage("POST", "/api/keys", { name: "bot", paths })).json()) as { key: string }).key;
 
@@ -149,7 +152,7 @@ test("a broad route above a stricter one is rejected", () => {
 
 test("the manager only accepts a valid Access token", async () => {
   const status = async (token?: string) =>
-    (await handleManage(new Request(`${MANAGE}/api/state`, { headers: token ? { "cf-access-jwt-assertion": token } : {} }), env, cfg, "")).status;
+    (await handleManage(new Request(`${MANAGE}/api/state`, { headers: token ? { "cf-access-jwt-assertion": token } : {} }), env, cfg, files)).status;
   assert.equal(await status(await jwt()), 200);
   assert.equal(await status(), 403);
   assert.equal(await status("a.b.c"), 403);
@@ -183,6 +186,52 @@ test("changes from another site are refused", async () => {
   assert.equal((await manage("POST", "/api/keys", { name: "x", paths: [] }, { origin: "https://evil.test" })).status, 403);
   assert.equal((await manage("POST", "/api/keys", { name: "x", paths: [] }, { origin: "https://api.test" })).status, 403);
   assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM service_keys").get()!.n, 0);
+});
+
+test("the manager says who signed in and lists what they changed", async () => {
+  type State = { account: object; version: string; activity: { who: string; what: string }[] };
+  const load = async () => (await (await manage("GET", "/api/state")).json()) as State;
+  assert.deepEqual((await load()).account, { provider: "cloudflare", name: "me@test" });
+  assert.match((await load()).version, /^\d+\.\d+\.\d+$/);
+
+  await newKey();
+  await manage("POST", "/api/ips", { range: "203.0.113.7", label: "Office", days: null });
+  const id = (table: string) => (db.sqlite.prepare(`SELECT id FROM ${table}`).get() as { id: string }).id;
+  assert.equal((await manage("DELETE", `/api/ips/${id("allowed_ips")}`)).status, 200);
+  assert.equal((await manage("DELETE", `/api/keys/${id("service_keys")}`)).status, 200);
+  assert.equal((await manage("DELETE", "/api/keys/gone")).status, 404);
+  assert.deepEqual((await load()).activity.map((a) => `${a.who}: ${a.what}`), [
+    "me@test: Revoked the key for bot",
+    "me@test: Removed the IP 203.0.113.7 (Office)",
+    "me@test: Allowed the IP 203.0.113.7 (Office)",
+    "me@test: Made a key for bot",
+  ]);
+});
+
+test("the font and icon need a login too", async () => {
+  for (const path of ["/font.woff2", "/cloudflare.png"]) {
+    assert.equal((await manage("GET", path)).status, 200, path);
+    assert.equal((await handleManage(new Request(MANAGE + path), env, cfg, files)).status, 403, path);
+  }
+});
+
+test("remembers its own address, and prefers your domain", async () => {
+  const latest = () => (db.sqlite.prepare(LATEST_ADDRESS).get() as { origin: string } | undefined)?.origin;
+  const visit = (url: string) => rememberAddress(db as never, new URL(url));
+  await visit("https://osapi.me.workers.dev/x?token=1");
+  assert.equal(latest(), "https://osapi.me.workers.dev");
+  await visit("http://api.test/api/posts");
+  assert.equal(latest(), "https://api.test");
+  const state = (await (await manage("GET", "/api/state")).json()) as { address: string };
+  assert.equal(state.address, "https://api.test");
+});
+
+test("versions compare by number", () => {
+  assert.ok(isNewer("0.10.0", "0.9.9"));
+  assert.ok(isNewer("1.0.0", "0.9.9"));
+  assert.ok(!isNewer("0.2.0", "0.2.0"));
+  assert.ok(!isNewer("0.1.9", "0.2.0"));
+  assert.ok(!isNewer("oops", "0.2.0"));
 });
 
 test("the manager rejects bad input", async () => {

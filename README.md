@@ -175,10 +175,17 @@ Open `manage.example.com` and sign in.
 | Overview | See if your server is online, and the latest problems. |
 | Services | Make a key for each program that calls your API, and revoke it. |
 | IPs | Let an address in without a key. |
-| Routes | See what can reach your server, and who can call it. |
-| Activity | See blocked calls and server problems. |
+| Routes | See what can reach your server, and who can call it. Select a path to open it. |
+| Problems | See blocked calls and server problems. |
 
 Changes work right away. You don't need to deploy again.
+
+At the bottom of the sidebar:
+
+- **Open your page** opens your public address. It appears once that address has been opened for the first time.
+- **Version** checks for updates. When there's a newer one, a yellow button appears above it.
+- The bell shows the last 50 changes made in the manager, and who made them.
+- The circle shows how you signed in. Select it to sign out.
 
 ### Services
 
@@ -245,7 +252,7 @@ OSapi doesn't log your users in. Your API still has to check who may do what.
 
 Copies don't update themselves. Your settings are in Cloudflare and your keys and IPs are in the database, so an update doesn't touch them.
 
-**OSapi.** In a copy of your repository, run these. The first is only needed once.
+**OSapi.** The manager shows the version you have, and tells you when there's a newer one. In a copy of your repository, run these. The first is only needed once.
 
 ```sh
 git remote add osapi https://github.com/Chupp-Development-Works/OSapi-api-gateway
@@ -266,7 +273,7 @@ If Git reports a conflict in `gateway.config.ts`, keep your own routes. In `wran
 | It's still offline, and the tunnel is on another machine | Run the installer again with that machine's IP, as in [step 8](#2-add-a-tunnel). |
 | "Home rejected the gateway's token", or `home_auth_failed` | The policy for `home-api` must use **Service Auth** and include your token. Check the Client ID and Secret too. |
 | `gateway_misconfigured` | A setting is missing. `HOME_ORIGIN` has to start with `https://`. |
-| `access_denied` | The route needs a key or an allowed IP. The manager's **Activity** tab shows the call. |
+| `access_denied` | The route needs a key or an allowed IP. The manager's **Problems** tab shows the call. |
 | `not_found` on a route you have | It isn't in [`gateway.config.ts`](#routes), or the change isn't deployed yet. |
 | `method_not_allowed` | Add the method, such as `POST`, to that route. |
 | The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address. |
@@ -336,7 +343,7 @@ If your tunnel uses a config file, `demo/cloudflared/config.example.yml` shows h
 - **Not for video or large files.** Cloudflare restricts sending those through a tunnel.
 - **Offline means offline.** Your page stays up, but your API's data isn't saved for later yet. That's planned.
 - **No rate limits yet.** A public route can be called as often as someone likes.
-- **The Activity tab keeps the last 1,000 problems,** with each caller's IP. During a flood only some are recorded.
+- **The Problems tab keeps the last 1,000,** with each caller's IP. During a flood only some are recorded.
 
 ## License
 
@@ -346,3 +353,5 @@ OSapi is open source under the [GNU Affero General Public License, version 3](LI
 - **If you change it and other people use your version,** even only over the internet, you have to offer them the source code of that version under the same license.
 
 This is a summary. The license itself is what counts.
+
+The font is Hanken Grotesk, under the [SIL Open Font License](src/fonts/OFL.txt). The Cloudflare logo in the manager belongs to Cloudflare, Inc. OSapi isn't affiliated with or endorsed by Cloudflare.
