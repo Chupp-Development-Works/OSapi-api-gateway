@@ -5,6 +5,7 @@ import { handleGateway } from "../src/gateway.ts";
 import { ipInRange, rangeProblem } from "../src/ip.ts";
 import { handleManage, isManageHost } from "../src/manage.ts";
 import { parseAddress, PUBLIC_ADDRESS, rememberAddress } from "../src/address.ts";
+import { placeRoute } from "../src/routes.ts";
 import { isNewer } from "../src/update.ts";
 import { testDb } from "./d1.ts";
 
@@ -108,10 +109,22 @@ test("an allowed IP opens private routes, not key routes, until it expires", asy
   assert.equal((await call("/api/other", from)).status, 403);
 });
 
-test("a database failure closes everything except public routes", async () => {
-  env = { HOME_ORIGIN: "http://127.0.0.1:1", DB: { prepare() { throw new Error("down"); } } } as never;
-  assert.equal((await call("/api/other", { "cf-connecting-ip": "1.1.1.1" })).status, 500);
+test("a database failure closes everything, but the page and known routes stay up", async () => {
+  const broken = testDb();
+  broken.prepare = () => { throw new Error("down"); };
+  const ASSETS = { fetch: async (r: Request) => new Response("page", { status: new URL(r.url).pathname === "/" ? 200 : 404 }) };
+  env = { HOME_ORIGIN: "http://127.0.0.1:1", DB: broken, ASSETS } as never;
+  assert.equal((await call("/api/open")).status, 500, "the file must not reopen a route closed in the manager");
+  assert.equal(await (await call("/")).text(), "page");
+
+  env = { HOME_ORIGIN: "http://127.0.0.1:1", DB: db } as never;
   assert.equal((await call("/api/open")).status, 200);
+  db.prepare = () => { throw new Error("down"); };
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 });
+  assert.equal((await call("/api/open")).status, 200, "last known routes");
+  assert.equal((await call("/api/other")).status, 403);
+  assert.equal((await call("/api/other", { "x-osapi-key": "osapi_any" })).status, 500, "a key can't be checked");
+  mock.timers.reset();
 });
 
 test("tables are created on first use, and a failed attempt is retried", async () => {
@@ -257,10 +270,10 @@ test("a view link opens one private route, for reading, for 10 minutes", async (
 });
 
 test("a view link cannot change anything", async () => {
-  const cfgPost = defineConfig({ timeoutMs: 1000, routes: [{ path: "/api/secret", methods: ["GET", "POST"], access: "key" }] });
+  await manage("POST", "/api/routes", { path: "/api/both", methods: ["GET", "POST"], access: "key" });
   await manage("POST", "/api/address", { address: "api.test" });
-  const { url } = (await (await manage("POST", "/api/view", { path: "/api/secret" })).json()) as { url: string };
-  const send = (method: string) => handleGateway(new Request(url, { method }), env, cfgPost, () => {});
+  const { url } = (await (await manage("POST", "/api/view", { path: "/api/both" })).json()) as { url: string };
+  const send = (method: string) => handleGateway(new Request(url, { method }), env, cfg, () => {});
   assert.equal((await send("GET")).status, 200);
   assert.equal((await send("POST")).status, 403);
 });
@@ -275,6 +288,113 @@ test("addresses", async () => {
   assert.equal(state.address, "https://typed.test", "what you typed wins");
   env = { ...(env as object), MANAGE_HOST: "manage.test" } as never;
   assert.equal((await manage("POST", "/api/address", { address: "manage.test" })).status, 422);
+});
+
+test("routes can be added, changed and removed in the manager", async () => {
+  type R = { id: string; path: string; methods: string[]; access: string };
+  const list = async () => ((await (await manage("GET", "/api/state")).json()) as { routes: R[] }).routes;
+  const save = async (body: object) => { const r = await manage("POST", "/api/routes", body); return { status: r.status, ...(await r.json() as { message?: string }) }; };
+  const paths = async () => (await list()).map((r) => r.path);
+  assert.deepEqual(await paths(), ["/api/open", "/api/secret", "/api/*"], "starts from the file");
+  const key = await newKey(["/api/secret"]);
+
+  // A specific route goes above the broad one that would hide it.
+  assert.equal((await save({ path: "/api/stats/*", methods: ["POST", "GET"], access: "public" })).status, 201);
+  assert.deepEqual(await paths(), ["/api/open", "/api/secret", "/api/stats/*", "/api/*"]);
+  assert.equal((await call("/api/stats/day")).status, 200);
+  assert.equal((await call("/elsewhere")).status, 404);
+  assert.equal((await save({ path: "/elsewhere", methods: ["GET"], access: "public" })).status, 201);
+  assert.equal((await call("/elsewhere")).status, 200);
+
+  // Closing one works, and a renamed path keeps its keys.
+  const open = (await list()).find((r) => r.path === "/api/open")!;
+  assert.equal((await save({ ...open, access: "key" })).status, 200);
+  assert.equal((await call("/api/open")).status, 403);
+  const secret = (await list()).find((r) => r.path === "/api/secret")!;
+  assert.equal((await save({ ...secret, path: "/api/hidden" })).status, 200);
+  assert.equal((await call("/api/hidden", { "x-osapi-key": key })).status, 200);
+  assert.match((await save({ ...secret, path: "/api/again" })).message!, /somewhere else/, "an old copy can't overwrite");
+
+  assert.equal((await manage("DELETE", `/api/routes/${(await list()).find((r) => r.path === "/elsewhere")!.id}`)).status, 200);
+  assert.equal((await call("/elsewhere")).status, 404);
+  assert.equal((await manage("DELETE", "/api/routes/nope")).status, 404);
+
+  const before = await paths();
+  const bad: [object, RegExp][] = [
+    [{ path: "api", methods: ["GET"], access: "key" }, /start with/],
+    [{ path: "/a*", methods: ["GET"], access: "key" }, /only works at the end/],
+    [{ path: "/a b", methods: ["GET"], access: "key" }, /address bar/],
+    [{ path: "/a?x=1", methods: ["GET"], access: "key" }, /address bar/],
+    [{ path: "/a/../b", methods: ["GET"], access: "key" }, /address bar/],
+    [{ path: "//evil.test", methods: ["GET"], access: "key" }, /address bar/],
+    [{ path: "/a%2fb", methods: ["GET"], access: "key" }, /address bar/],
+    [{ path: "/a", methods: [], access: "key" }, /at least one method/],
+    [{ path: "/a", methods: ["TRACE"], access: "key" }, /from the list/],
+    [{ path: "/a", methods: ["GET"] }, /who can call/],
+    [{ path: "/api/open", methods: ["GET", "POST"], access: "public" }, /already covers/],
+  ];
+  for (const [body, message] of bad) {
+    const result = await save(body);
+    assert.equal(result.status, 422, JSON.stringify(body));
+    assert.match(result.message!, message);
+  }
+  assert.deepEqual(await paths(), before);
+});
+
+test("a new broad route goes below the specific ones", () => {
+  const get = (path: string): Route => ({ path, methods: ["GET"] });
+  const placed = placeRoute([get("/a/b"), get("/x"), get("/a/:id")], get("/a/*"));
+  assert.deepEqual((placed as Route[]).map((r) => r.path), ["/a/b", "/x", "/a/:id", "/a/*"]);
+  assert.doesNotThrow(() => defineConfig({ timeoutMs: 1, routes: placed as Route[] }));
+  assert.match(placeRoute([get("/a/:id")], get("/a/:name")) as string, /already covers/);
+  assert.equal((placeRoute([get("/a")], { path: "/a", methods: ["POST"] }) as Route[]).length, 2, "same path, other method");
+});
+
+test("pages on allowed websites can call the API, others can't", async () => {
+  const add = async (domain: string) => { const r = await manage("POST", "/api/domains", { domain }); return { status: r.status, ...(await r.json() as { message?: string }) }; };
+  const from = (origin: string, path = "/api/open", init: RequestInit = {}) =>
+    handleGateway(new Request(`https://api.test${path}`, { ...init, headers: { origin, ...init.headers } }), env, cfg, () => {});
+
+  const real = globalThis.fetch;
+  mock.method(globalThis, "fetch", async (u: URL, init: RequestInit) => {
+    const res = await real(u, init);
+    return String(u).startsWith("http://127") ? new Response(res.body, { headers: { "access-control-allow-origin": "*" } }) : res;
+  });
+  assert.equal((await from("https://any.test")).headers.get("access-control-allow-origin"), "*", "without a list, home decides");
+
+  assert.equal((await add("https://Site.test/page")).status, 201);
+  assert.equal((await add("*.apps.test")).status, 201);
+  const ok = await from("https://site.test");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("access-control-allow-origin"), "https://site.test");
+  assert.match(ok.headers.get("vary")!, /Origin/);
+  assert.equal((await from("https://one.apps.test")).status, 200);
+  for (const origin of ["https://evil.test", "http://site.test", "https://site.test.evil.test", "https://xsite.test", "https://apps.test", "https://evilapps.test", "https://site.test:8443", "null"]) {
+    const res = await from(origin);
+    assert.equal(res.status, 403, origin);
+    assert.equal(res.headers.get("access-control-allow-origin"), null, origin);
+  }
+
+  assert.equal((await call("/api/open")).status, 200, "programs send no origin");
+  assert.equal((await from("https://api.test")).status, 200, "its own page");
+  const denied = await from("https://site.test", "/api/secret");
+  assert.equal(denied.status, 403, "a domain never opens a private route");
+  assert.equal(denied.headers.get("access-control-allow-origin"), "https://site.test", "but the page can read why");
+
+  const ask = (method: string, path = "/api/secret") => from("https://site.test", path, {
+    method: "OPTIONS", headers: { "access-control-request-method": method, "access-control-request-headers": "content-type,x-osapi-key" } });
+  forwarded = undefined;
+  const yes = await ask("GET");
+  assert.equal(yes.status, 204);
+  assert.equal(yes.headers.get("access-control-allow-headers"), "content-type,x-osapi-key");
+  assert.equal(forwarded, undefined, "home is not asked");
+  assert.equal((await ask("DELETE")).status, 405);
+
+  for (const bad of ["", "site", "a b.test", "*.com", "*.workers.dev", "*", "https://", "site.test"]) assert.equal((await add(bad)).status, 422, bad);
+  const list = async () => ((await (await manage("GET", "/api/state")).json()) as { domains: { id: string; domain: string }[] }).domains;
+  assert.deepEqual((await list()).map((d) => d.domain), ["*.apps.test", "site.test"]);
+  for (const d of await list()) assert.equal((await manage("DELETE", `/api/domains/${d.id}`)).status, 200);
+  assert.equal((await from("https://evil.test")).status, 200, "back to letting home decide");
 });
 
 test("versions compare by number", () => {

@@ -15,7 +15,7 @@ It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run
 - [What it does](#what-it-does)
 - [Install](#install): [your server](#1-set-up-your-server), [the tunnel](#2-add-a-tunnel), [OSapi](#3-deploy-osapi), [first steps](#4-first-steps)
 - [Start and stop your server's API](#start-and-stop-your-servers-api)
-- [Manage who gets in](#manage-who-gets-in): [services](#services), [look at a route](#look-at-a-route), [IPs](#ips)
+- [Manage who gets in](#manage-who-gets-in): [services](#services), [look at a route](#look-at-a-route), [IPs](#ips), [domains](#domains)
 - [Routes](#routes)
 - [Use your own API](#use-your-own-api)
 - [Update OSapi](#update-osapi)
@@ -33,6 +33,7 @@ It runs as a single Cloudflare Worker with a D1 database. Because it doesn't run
 - Makes each route private, key-only or open to anyone
 - Gives every service its own key, which you can limit to certain routes and revoke
 - Lets you allow IP addresses, for a day or for good
+- Lets pages on the websites you choose call your API
 - Shows blocked calls, and whether your server is online
 - Has a private manager, behind your own Cloudflare login
 
@@ -175,10 +176,11 @@ Open `manage.example.com` and sign in.
 | Overview | See if your server is online, and the latest problems. |
 | Services | Make a key for each program that calls your API, and revoke it. |
 | IPs | Let an address in without a key. |
-| Routes | See what can reach your server, and who can call it. Select a path to open it. |
+| Domains | Choose which websites' pages can call your API. |
+| Routes | Add, change and remove what can reach your server, and who can call it. Select a path to open it. |
 | Problems | See blocked calls and server problems. |
 
-Changes work right away. You don't need to deploy again.
+Changes work within about 10 seconds. You don't need to deploy again.
 
 At the bottom of the sidebar:
 
@@ -213,17 +215,28 @@ Routes that don't answer `GET` can't be opened this way.
 
 An allowed address can use private routes without a key. Everyone behind the same address gets in, and home and phone addresses change, so use keys for services.
 
+### Domains
+
+A browser doesn't let a page on one website use an API on another, unless the API allows it. If a page on `www.example.com` should call `api.example.com`:
+
+1. On the **Domains** tab, select **Allow a domain**.
+2. Enter `www.example.com`, or `*.example.com` for everything under it.
+
+Once you add one, pages on every other website are refused. With an empty list, OSapi leaves this to your API. Your own page, on the same address as the API, always works.
+
+Pages on an allowed website can use routes that anyone can call, and their visitors' cookies for your API are sent along. So only add websites you trust.
+
+This isn't a lock. Browsers follow it, but a program can pretend to be any website. That's why a domain never opens a private route. Use keys for that.
+
 ## Routes
 
-`gateway.config.ts` lists what can reach your server. Nothing else gets through.
+Routes are what can reach your server. Nothing else gets through.
 
-```ts
-routes: [
-  { path: "/api/posts", methods: ["GET", "POST"], access: "public" },
-  { path: "/api/backup", methods: ["POST"], access: "key" },
-  { path: "/api/stats/*", methods: ["GET"] },
-],
-```
+1. On the **Routes** tab, select **Add route**, or **Edit** on one you have.
+2. Enter the path, and choose the methods it accepts.
+3. Choose who can call it, and save.
+
+If a service's key was limited to a path you rename, the key moves along. A specific route always goes before a broad one that covers it too, so you don't have to think about the order.
 
 **Who can call it**
 
@@ -241,9 +254,19 @@ routes: [
 | `/api/posts/:id` | One more part, such as `/api/posts/7` |
 | `/api/files/*` | Everything under `/api/files/` |
 
-To change your routes, edit the file in your copy on GitHub and commit. Cloudflare deploys it by itself.
+**Starting from a file**
 
-Put specific routes above broad ones, because the first match counts. If a broad route hides one below it, the deploy stops and tells you which.
+`gateway.config.ts` holds the starting routes. OSapi uses it until the first time you change a route in the manager. After that, the manager is in charge and edits to the file have no effect.
+
+```ts
+routes: [
+  { path: "/api/posts", methods: ["GET", "POST"], access: "public" },
+  { path: "/api/backup", methods: ["POST"], access: "key" },
+  { path: "/api/stats/*", methods: ["GET"] },
+],
+```
+
+In the file, put specific routes above broad ones, because the first match counts. If a broad route hides one below it, the deploy stops and tells you which.
 
 Files in `public/` are your page. Replace the guestbook with your own.
 
@@ -251,7 +274,7 @@ Files in `public/` are your page. Replace the guestbook with your own.
 
 1. In your tunnel, set the service URL to your API's address, such as `http://127.0.0.1:3000`.
 2. Make sure only the tunnel can reach that port. Let your API listen on `127.0.0.1`, or on another machine, allow only the tunnel's IP in the firewall.
-3. List its addresses in [`gateway.config.ts`](#routes).
+3. Add its paths on the manager's [**Routes**](#routes) tab.
 4. Turn off the guestbook with `systemctl disable --now osapi`.
 
 OSapi doesn't log your users in. Your API still has to check who may do what.
@@ -282,8 +305,10 @@ If your copy is a fork, you can select **Sync fork** on GitHub instead.
 | "Home rejected the gateway's token", or `home_auth_failed` | The policy for `home-api` must use **Service Auth** and include your token. Check the Client ID and Secret too. |
 | `gateway_misconfigured` | A setting is missing. `HOME_ORIGIN` has to start with `https://`. |
 | `access_denied` | The route needs a key or an allowed IP. The manager's **Problems** tab shows the call. |
-| `not_found` on a route you have | It isn't in [`gateway.config.ts`](#routes), or the change isn't deployed yet. |
+| `not_found` on a route you have | It isn't on the manager's [**Routes**](#routes) tab. |
 | `method_not_allowed` | Add the method, such as `POST`, to that route. |
+| Edits to `gateway.config.ts` do nothing | A route was changed in the manager, which is now in charge. Make the change there. |
+| A page on another website can't reach the API, or gets `domain_not_allowed` | Add its domain on the [**Domains**](#domains) tab. |
 | The manager says `sign_in_required` | `MANAGE_TEAM` or `MANAGE_AUD` is wrong, or the Access application doesn't cover this address. |
 | `manage.example.com` shows `not_found` or the guestbook | `MANAGE_HOST` doesn't match the address you opened. |
 | Services are asked to sign in | Access covers `api.example.com`. Remove it there, and turn off **Protect this Worker behind Access**. |

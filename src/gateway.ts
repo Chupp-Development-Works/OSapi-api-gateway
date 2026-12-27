@@ -1,8 +1,10 @@
 import { authorize } from "./access.ts";
 import type { GatewayConfig } from "./config.ts";
+import { domainAllowed, preflight, withCors } from "./domains.ts";
 import { logEvent, type EventKind } from "./events.ts";
 import { gatewayError, proxyToHome, type Env } from "./proxy.ts";
-import { matchRoute } from "./router.ts";
+import { matchRoute, type Match } from "./router.ts";
+import { currentRules, type Rules } from "./routes.ts";
 import { withTables } from "./schema.ts";
 import { hasViewToken } from "./view.ts";
 
@@ -14,8 +16,44 @@ export async function handleGateway(
   cfg: GatewayConfig,
   background: Background,
 ): Promise<Response> {
-  const match = matchRoute(cfg.routes, request.method, new URL(request.url).pathname);
+  let rules: Rules;
+  try {
+    rules = await currentRules(env.DB, cfg);
+  } catch (error) {
+    // Fail closed, but keep the page itself up.
+    console.error("could not read the rules", String(error));
+    const file = await staticFile(request, env);
+    return file.status === 404 ? gatewayError(500, "access_check_failed") : file;
+  }
+
+  const url = new URL(request.url);
+  const match = matchRoute(rules.routes, request.method, url.pathname);
   if (match.kind === "not_found") return staticFile(request, env);
+
+  // Pages on other websites. Without a list, your API decides that by itself.
+  const origin = request.headers.get("origin");
+  const elsewhere = origin !== null && origin !== url.origin;
+  if (rules.domains.length === 0) return answer(request, env, cfg, match, background);
+  if (elsewhere && !domainAllowed(origin, rules.domains)) {
+    background(logEvent(env.DB, "domain_denied", request));
+    return withCors(gatewayError(403, "domain_not_allowed"), null);
+  }
+
+  const asked = request.headers.get("access-control-request-method");
+  if (elsewhere && request.method === "OPTIONS" && asked) {
+    const wanted = matchRoute(rules.routes, asked, url.pathname);
+    if (wanted.kind === "ok") return preflight(request, wanted.route.methods, origin);
+  }
+  return withCors(await answer(request, env, cfg, match, background), elsewhere ? origin : null);
+}
+
+async function answer(
+  request: Request,
+  env: Env,
+  cfg: GatewayConfig,
+  match: Exclude<Match, { kind: "not_found" }>,
+  background: Background,
+): Promise<Response> {
   if (match.kind === "method_not_allowed") {
     return gatewayError(405, "method_not_allowed", { allow: match.allow.join(", ") });
   }

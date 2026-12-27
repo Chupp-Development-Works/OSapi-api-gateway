@@ -101,6 +101,8 @@
 
   .home { padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
   .home .state { font-size: 1.25rem; }
+  .buttons { display: inline-flex; gap: .5rem; }
+  .boxes { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
   .address { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .6rem; }
   .address strong { font-weight: 600; overflow-wrap: anywhere; }
   .link, .link:hover { border: 0; background: none; padding: 0; min-height: 0; border-radius: 4px; color: var(--pick); font-weight: 400; text-decoration: underline; text-underline-offset: .22em; }
@@ -145,7 +147,8 @@
     .phone-only { display: block; margin-top: 12px; }
     main { grid-area: 2 / 1 / 3 / 3; }
     nav { grid-area: 3 / 1 / 4 / 3; flex-direction: row; gap: 0; padding: .35rem .35rem max(.35rem, env(safe-area-inset-bottom)); }
-    nav a { flex: 1; min-width: 0; justify-content: center; padding: .7rem .1rem; font-size: .875rem; }
+    nav a { flex: 1 1 auto; min-width: 0; justify-content: center; padding: .7rem .2rem; font-size: .8125rem; }
+    td:last-child:has(.buttons) { position: static; }
     nav .alert { width: 9px; height: 9px; padding: 0; overflow: hidden; text-indent: 20px; margin-left: -4px; }
     .view { padding: 1.25rem 1rem 1rem; gap: 1rem; }
     .top { flex-wrap: wrap; }
@@ -163,6 +166,7 @@
     <a href="#overview">Overview <span class="alert" id="home-alert" hidden></span></a>
     <a href="#services">Services</a>
     <a href="#ips">IPs</a>
+    <a href="#domains">Domains</a>
     <a href="#routes">Routes</a>
     <a href="#problems">Problems</a>
   </nav>
@@ -222,8 +226,17 @@
     <div class="card panel" id="ips-table"></div>
   </section>
 
+  <section class="view" id="domains" hidden>
+    <div class="top">
+      <div><h1 tabindex="-1">Allowed domains</h1><p class="soft">Websites whose pages can call your API from a visitor's browser. This doesn't open private routes, and it isn't a lock: a program can pretend to be any website, so use keys for that.</p></div>
+      <button type="button" class="primary" data-open="domain-dialog">Allow a domain</button>
+    </div>
+    <div class="card panel" id="domains-table"></div>
+  </section>
+
   <section class="view" id="routes" hidden>
-    <div class="top"><div><h1 tabindex="-1">Routes</h1><p class="soft">What can reach your home server. Change these in <code>gateway.config.ts</code>, then deploy. Select a path to open it.</p></div></div>
+    <div class="top"><div><h1 tabindex="-1">Routes</h1><p class="soft">What can reach your home server. Nothing else gets through. Select a path to open it.</p></div>
+      <button type="button" class="primary" id="add-route">Add route</button></div>
     <div class="address"><span class="soft">Your API's address</span> <strong id="address">Not set</strong> <button type="button" class="link" data-open="address-dialog" id="change-address">Set it</button></div>
     <div class="card panel" id="routes-table"></div>
   </section>
@@ -232,7 +245,7 @@
     <div class="top"><div><h1 tabindex="-1">Problems</h1><p class="soft">Blocked calls and home server problems, newest first. During a flood only some are recorded.</p></div></div>
     <div class="filters" role="group" aria-label="Show">
       <button type="button" data-filter="" aria-pressed="true">All</button>
-      <button type="button" data-filter="access_denied" aria-pressed="false">Blocked</button>
+      <button type="button" data-filter="blocked" aria-pressed="false">Blocked</button>
       <button type="button" data-filter="home" aria-pressed="false">Home problems</button>
     </div>
     <div class="card panel" id="events-table"></div>
@@ -273,6 +286,39 @@
     </select></label>
     <p class="error" role="alert" hidden></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Allow</button></div>
+  </form>
+</dialog>
+
+<dialog id="domain-dialog" aria-labelledby="domain-title">
+  <form>
+    <h2 id="domain-title">Allow a domain</h2>
+    <label>Domain <input name="domain" maxlength="300" required placeholder="example.com" autocomplete="off" inputmode="url" aria-describedby="domain-help"></label>
+    <p class="soft" id="domain-help"><code>example.com</code> is only that website. <code>*.example.com</code> is everything under it, such as <code>www.example.com</code>. To test on your computer, use <code>localhost:3000</code>.</p>
+    <p class="warn" id="first-domain" hidden>Once you add one, pages on every other website are refused.</p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Allow</button></div>
+  </form>
+</dialog>
+
+<dialog id="route-dialog" aria-labelledby="route-title">
+  <form>
+    <h2 id="route-title"></h2>
+    <label>Path <input name="path" maxlength="300" required autocomplete="off" aria-describedby="route-help"></label>
+    <p class="soft" id="route-help"><code>/api/posts</code> is one path. <code>/api/posts/:id</code> adds one part, such as <code>/api/posts/7</code>. <code>/api/files/*</code> is everything under it.</p>
+    <fieldset><legend>Methods</legend><div class="boxes">
+      <label><input type="checkbox" name="methods" value="GET"> GET</label>
+      <label><input type="checkbox" name="methods" value="POST"> POST</label>
+      <label><input type="checkbox" name="methods" value="PUT"> PUT</label>
+      <label><input type="checkbox" name="methods" value="PATCH"> PATCH</label>
+      <label><input type="checkbox" name="methods" value="DELETE"> DELETE</label>
+      <label><input type="checkbox" name="methods" value="OPTIONS"> OPTIONS</label>
+    </div></fieldset>
+    <label>Who can call it <select name="access" aria-describedby="access-help">
+      <option value="private">Allowed IP or key</option><option value="key">Key only</option><option value="public">Anyone</option>
+    </select></label>
+    <p id="access-help"></p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>
 </dialog>
 
@@ -318,7 +364,7 @@
 
 <script type="module" nonce="__NONCE__">
   const $ = (id) => document.getElementById(id);
-  const PROBLEMS = { access_denied: "Blocked", home_offline: "Home offline", home_auth_failed: "Home rejected the token" };
+  const PROBLEMS = { access_denied: "Blocked", domain_denied: "Website not allowed", home_offline: "Home offline", home_auth_failed: "Home rejected the token" };
   const HOME = {
     online: "Home server is online",
     home_offline: "Home server is offline",
@@ -326,7 +372,7 @@
     gateway_misconfigured: "Gateway is not set up yet",
   };
   const ACCESS = { public: ["Anyone", "warn"], private: ["Allowed IP or key", "good"], key: ["Key only", "good"] };
-  const VIEWS = ["overview", "services", "ips", "routes", "problems"];
+  const VIEWS = ["overview", "services", "ips", "domains", "routes", "problems"];
   let state;
   let filter = "";
 
@@ -408,6 +454,37 @@
     return link;
   }
 
+  function routeButtons(route) {
+    const edit = el("button", "Edit", { type: "button", ariaLabel: `Edit ${route.path}` });
+    edit.addEventListener("click", () => editRoute(route));
+    const both = el("span", edit, { className: "buttons" });
+    both.append(removeButton("Remove", route.path, `Remove ${route.path}?`, "Calls to it stop reaching your home server.", "routes/" + route.id, "Route removed"));
+    return both;
+  }
+
+  let editing = null;
+  function editRoute(route) {
+    editing = route;
+    showDialog("route-dialog");
+    const form = $("route-dialog").querySelector("form");
+    $("route-title").textContent = route ? "Edit route" : "Add a route";
+    form.elements.path.value = route?.path ?? "/api/";
+    form.elements.access.value = route?.access ?? "private";
+    for (const box of form.querySelectorAll("[name=methods]")) box.checked = (route?.methods ?? ["GET"]).includes(box.value);
+    explainAccess();
+    if (!route) form.elements.path.setSelectionRange(5, 5);
+  }
+  const ACCESS_HELP = {
+    private: "Callers need a service key, or an address on the IPs tab.",
+    key: "Callers always need a service key.",
+    public: "Anyone on the internet can call this, as often as they like.",
+  };
+  function explainAccess() {
+    const { value } = $("route-dialog").querySelector("[name=access]");
+    $("access-help").textContent = ACCESS_HELP[value];
+    $("access-help").className = value === "public" ? "warn" : "soft";
+  }
+
   let waitingFor = null;
   function openRoute(route) {
     if (!state.address) {
@@ -437,13 +514,13 @@
   }
 
   const eventRow = (e) => [
-    when(e.at), el("span", PROBLEMS[e.kind] ?? e.kind, { className: e.kind === "access_denied" ? "" : "bad" }),
+    when(e.at), el("span", PROBLEMS[e.kind] ?? e.kind, { className: e.kind.startsWith("home") ? "bad" : "" }),
     code(e.method + " " + e.path), code(e.ip ?? "unknown"),
   ];
   const EVENT_HEADINGS = ["When", "Problem", "Request", "From"];
 
   function renderEvents() {
-    const rows = state.events.filter((e) => !filter || e.kind.startsWith(filter)).map(eventRow);
+    const rows = state.events.filter((e) => !filter || (e.kind.startsWith("home") ? "home" : "blocked") === filter).map(eventRow);
     table("events-table", EVENT_HEADINGS, rows, filter ? "Nothing of this kind." : "No problems recorded.");
   }
 
@@ -497,7 +574,7 @@
       $("load-error").hidden = false;
       return;
     }
-    const { keys, ips, routes, events } = state;
+    const { keys, ips, domains, routes, events } = state;
     const expired = (i) => i.expires_at !== null && i.expires_at * 1000 < Date.now();
     const activeIps = ips.filter((i) => !expired(i)).length;
     renderAccount();
@@ -516,10 +593,17 @@
       code(i.range), i.label, expired(i) ? el("span", "Expired", { className: "warn" }) : when(i.expires_at, "You remove it"),
       removeButton("Remove", i.range, `Remove ${i.range}?`, "Calls from this address will need a key.", "ips/" + i.id, "IP removed"),
     ]), "No IPs allowed. Private routes need a key.");
-    table("routes-table", ["Path", "Methods", "Who can call it"], routes.map((r) => {
+    $("first-domain").hidden = domains.length > 0;
+    table("domains-table", ["Domain", "Covers", ""], domains.map((d) => [
+      code(d.domain), d.domain.startsWith("*.") ? `Every website under ${d.domain.slice(2)}` : "Only this website",
+      removeButton("Remove", d.domain, `Remove ${d.domain}?`, domains.length === 1
+        ? "It's the last one, so OSapi goes back to letting your API decide which websites can call it."
+        : "Pages on it can no longer call your API.", "domains/" + d.id, "Domain removed"),
+    ]), "No domains yet. Until you add one, your API decides which websites can call it.");
+    table("routes-table", ["Path", "Methods", "Who can call it", ""], routes.map((r) => {
       const [text, className] = ACCESS[r.access];
-      return [routeLink(r), r.methods.join(", "), el("span", text, { className: "state " + className })];
-    }), "No routes. Nothing can reach home.");
+      return [routeLink(r), r.methods.join(", "), el("span", text, { className: "state " + className }), routeButtons(r)];
+    }), "No routes, so nothing can reach your home server. Add one to start.");
 
     const limited = [...new Set(routes.filter((r) => r.access !== "public").map((r) => r.path))];
     $("key-routes").hidden = limited.length === 0;
@@ -600,6 +684,16 @@
     toast("Address saved");
     if (route) setTimeout(() => openRoute(route)?.catch(() => toast("Address saved. Select the path again to open it.")));
   });
+  onSubmit($("domain-dialog"), async (data) => {
+    await api("domains", "POST", { domain: data.get("domain") });
+    toast("Domain allowed. It takes a few seconds to apply.");
+  });
+  onSubmit($("route-dialog"), async (data) => {
+    await api("routes", "POST", { id: editing?.id, path: data.get("path"), methods: data.getAll("methods"), access: data.get("access") });
+    toast(editing ? "Route saved. It takes a few seconds to apply." : "Route added. It takes a few seconds to apply.");
+  });
+  $("add-route").addEventListener("click", () => editRoute(null));
+  $("route-dialog").querySelector("[name=access]").addEventListener("change", explainAccess);
   onSubmit($("path-dialog"), (data) => openPath(data.get("path")));
   onSubmit($("ip-dialog"), async (data) => {
     await api("ips", "POST", {

@@ -1,6 +1,9 @@
 import { defineConfig } from "./src/config.ts";
 
-// Only what is listed here can reach home. Everything else is a 404.
+// The routes to start with. Only what is listed can reach home. Everything else is a 404.
+//
+// Once you change a route in the manager, the ones saved there are used and this list
+// no longer has any effect.
 //
 // Paths
 //   "/api/posts"      exact path

@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import { defineConfig } from "../src/config.ts";
 import { handleGateway } from "../src/gateway.ts";
 import { matchRoute } from "../src/router.ts";
+import { testDb } from "./d1.ts";
 
 const handle = (req: Request, env: never, config: typeof cfg) => handleGateway(req, env, config, () => {});
 
@@ -26,7 +27,7 @@ let env: { HOME_ORIGIN: string; ACCESS_CLIENT_ID: string; ACCESS_CLIENT_SECRET: 
 before(async () => {
   await new Promise<void>((done) => home.listen(0, "127.0.0.1", done));
   const { port } = home.address() as AddressInfo;
-  env = { HOME_ORIGIN: `http://127.0.0.1:${port}`, ACCESS_CLIENT_ID: "id", ACCESS_CLIENT_SECRET: "secret" };
+  env = { HOME_ORIGIN: `http://127.0.0.1:${port}`, ACCESS_CLIENT_ID: "id", ACCESS_CLIENT_SECRET: "secret", DB: testDb() } as never;
 });
 after(() => { home.closeAllConnections(); home.close(); });
 
@@ -124,7 +125,7 @@ test("app errors pass through, and slow bodies outlive the timeout", async () =>
 });
 
 test("refuses to run against a remote home without https or a token", async () => {
-  const run = (e: object) => handle(new Request("https://site.test/api/posts"), e as never, cfg);
+  const run = (e: object) => handle(new Request("https://site.test/api/posts"), { DB: testDb(), ...e } as never, cfg);
   assert.equal((await run({ HOME_ORIGIN: "https://home.test" })).status, 500);
   assert.equal((await run({ ...env, HOME_ORIGIN: "http://home.test" })).status, 500);
   assert.equal((await run({})).status, 500);

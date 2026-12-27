@@ -1,7 +1,7 @@
 import { now } from "./access.ts";
 import { withTables } from "./schema.ts";
 
-export type EventKind = "access_denied" | "home_offline" | "home_auth_failed";
+export type EventKind = "access_denied" | "domain_denied" | "home_offline" | "home_auth_failed";
 
 const KEEP = 1000;
 const PER_MINUTE = 20;
