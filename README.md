@@ -189,11 +189,12 @@ Changes work within about 10 seconds. You don't need to deploy again.
 
 ![The Overview tab with the docs open, which explain what happens to a call](docs/docs.png)
 
-At the bottom of the sidebar:
+Select your account at the bottom of the sidebar for the rest:
 
-- **Version** checks for updates. When there's a newer one, a yellow button appears above it.
-- The bell shows the last 50 changes made in the manager, and who made them.
-- The circle shows how you signed in. Select it to sign out.
+- **Activity** shows the last 50 changes made in the manager, and who made them.
+- **Sign-in settings** shows how the manager is locked.
+- **Check for updates** says if there's a newer version. When there is one, a yellow button appears above your account too.
+- **Sign out**
 
 ### Services
 

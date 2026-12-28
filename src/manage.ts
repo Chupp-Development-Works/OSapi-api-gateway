@@ -32,6 +32,8 @@ interface Account {
 // These settings are typed by hand, and Cloudflare itself shows them as full URLs.
 const bareHost = (value = "") => value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
 
+const teamName = (env: Env) => bareHost(env.MANAGE_TEAM).replace(/\.cloudflareaccess\.com$/, "");
+
 /**
  * MANAGE_HOST is an address of its own, or a path on your API's, such as
  * "api.example.com/manage". Null means the manager isn't on this hostname at all.
@@ -145,7 +147,7 @@ export async function handleManage(request: Request, env: Env, cfg: GatewayConfi
 async function signedIn(request: Request, url: URL, env: Env): Promise<Account | null> {
   // Cloudflare never routes a request for "localhost", so this only happens in local development.
   if (url.hostname === "localhost") return { provider: "local", name: "Local testing" };
-  const team = bareHost(env.MANAGE_TEAM).replace(/\.cloudflareaccess\.com$/, "");
+  const team = teamName(env);
   const aud = env.MANAGE_AUD?.trim();
   if (!team || !aud) {
     console.error("MANAGE_TEAM and MANAGE_AUD are not set");
@@ -168,6 +170,7 @@ async function state(request: Request, env: Env, cfg: GatewayConfig, account: Ac
   ]);
   return json({
     account,
+    signIn: { team: teamName(env), aud: env.MANAGE_AUD?.trim() ?? "" },
     version,
     yourIp: request.headers.get("cf-connecting-ip"),
     routes: routes.map((r) => ({ id: routeId(r), path: r.path, methods: r.methods, access: r.access ?? "private", keys: r.keys ?? null, ips: r.ips ?? null, backend: r.backend ?? null })),

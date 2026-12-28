@@ -568,6 +568,8 @@ test("every tab has docs, and links in them lead somewhere", async () => {
   for (const tab of tabs) assert.ok(topics.includes(tab), `no docs for ${tab}`);
   for (const topic of all(docs + page, /data-docs="([^"]+)"/g)) assert.ok(topics.includes(topic), `no topic called ${topic}`);
   for (const link of all(docs, /href="#([^"]+)"/g)) assert.ok(tabs.includes(link), `no tab called ${link}`);
+  const state = (await (await manage("GET", "/api/state")).json()) as Record<string, unknown>;
+  for (const list of all(page, /data-count="([^"]+)"/g)) assert.ok(Array.isArray(state[list]), `nothing to count for ${list}`);
   const filledIn = new Set(all(page, /live\("([^"]+)"/g));
   for (const name of all(docs, /data-live="([^"]+)"/g)) assert.ok(filledIn.has(name), `nothing fills in ${name}`);
 });
