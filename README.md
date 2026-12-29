@@ -17,7 +17,7 @@ api.example.com
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Chupp-Development-Works/OSapi-api-gateway)
 
-![The manager's Routes tab, which shows who can call each route](docs/manage.png)
+![Demo: a game server at home is added as a backend, gets a route that needs a key, and an app gets its own key. A call without the key is refused with 403, and the same call with the key returns the scores.](docs/demo.gif)
 
 ## Contents
 
@@ -267,6 +267,8 @@ On a path, your API and the manager are one website to a browser. OSapi keeps th
 ## Routes
 
 Routes are what can reach your server. Nothing else gets through.
+
+![The manager's Routes tab, which shows who can call each route](docs/manage.png)
 
 1. On the **Routes** tab, select **Add route**, or **Edit** on one you have.
 2. Enter the [path](#paths), and choose the methods it accepts.
